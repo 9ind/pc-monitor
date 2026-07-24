@@ -1,0 +1,7 @@
+server_url: "http://192.168.1.100:8080"
+idle_threshold_seconds: 600
+poll_interval_seconds: 15
+heartbeat_interval_seconds: 60
+retry_attempts: 3
+retry_delay_seconds: 5
+shared_secret: ""

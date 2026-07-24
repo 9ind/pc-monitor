@@ -1,0 +1,29 @@
+# Python caches and virtual environments
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+env/
+
+# Local agent configuration may contain server addresses and shared secrets
+agent/config.yaml
+
+# Runtime data and logs
+server/*.db
+*.sqlite3
+*.log
+
+# PyInstaller output and locally copied installers
+agent/build/
+agent/dist/
+installer/*.exe
+
+# Editor and Windows metadata
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini

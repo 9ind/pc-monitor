@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PC 使用状态监测</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f0f2f5;
+      color: #1a1a2e;
+      padding: 24px;
+    }
+    h1 { font-size: 1.5rem; margin-bottom: 20px; }
+    .summary {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .card {
+      background: #fff;
+      border-radius: 8px;
+      padding: 20px;
+      box-shadow: 0 1px 3px rgba(0,0,0,.08);
+    }
+    .card .label { font-size: .85rem; color: #666; margin-bottom: 4px; }
+    .card .value { font-size: 2rem; font-weight: 700; }
+    .card.in_use .value { color: #22c55e; }
+    .card.idle .value { color: #eab308; }
+    .card.offline .value { color: #94a3b8; }
+    .card.total .value { color: #3b82f6; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #fff;
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 1px 3px rgba(0,0,0,.08);
+    }
+    th, td { padding: 12px 16px; text-align: left; border-bottom: 1px solid #eee; }
+    th { background: #fafafa; font-weight: 600; font-size: .85rem; color: #555; }
+    tr:hover { background: #f8fafc; cursor: pointer; }
+    tr.selected { background: #eff6ff; }
+    .badge {
+      display: inline-block;
+      padding: 2px 10px;
+      border-radius: 12px;
+      font-size: .8rem;
+      font-weight: 600;
+    }
+    .badge.in_use { background: #dcfce7; color: #166534; }
+    .badge.idle { background: #fef9c3; color: #854d0e; }
+    .badge.offline { background: #f1f5f9; color: #64748b; }
+    .chart-section { margin-top: 24px; }
+    .chart-section h2 { font-size: 1.1rem; margin-bottom: 12px; }
+    .meta { font-size: .8rem; color: #999; margin-top: 16px; }
+    .empty { text-align: center; padding: 40px; color: #999; }
+  </style>
+</head>
+<body>
+  <h1>PC 使用状态监测</h1>
+
+  <div class="summary">
+    <div class="card total"><div class="label">总计</div><div class="value" id="total">-</div></div>
+    <div class="card in_use"><div class="label">使用中</div><div class="value" id="in_use">-</div></div>
+    <div class="card idle"><div class="label">空闲</div><div class="value" id="idle">-</div></div>
+    <div class="card offline"><div class="label">离线</div><div class="value" id="offline">-</div></div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>计算机名</th>
+        <th>当前用户</th>
+        <th>状态</th>
+        <th>最后活动时间</th>
+        <th>最后心跳</th>
+      </tr>
+    </thead>
+    <tbody id="machine-list">
+      <tr><td colspan="5" class="empty">加载中...</td></tr>
+    </tbody>
+  </table>
+
+  <div class="chart-section card" id="chart-panel" style="display:none;">
+    <h2 id="chart-title">使用统计</h2>
+    <canvas id="usage-chart" height="100"></canvas>
+  </div>
+
+  <p class="meta">自动刷新间隔 15 秒 · 最后更新: <span id="last-update">-</span></p>
+
+  <script>
+    const STATUS_LABELS = { in_use: '使用中', idle: '空闲', offline: '离线' };
+    let selectedHost = null;
+    let chart = null;
+
+    function fmtTime(iso) {
+      if (!iso) return '-';
+      const d = new Date(iso);
+      return d.toLocaleString('zh-CN', { hour12: false });
+    }
+
+    function renderTable(data) {
+      document.getElementById('total').textContent = data.total;
+      document.getElementById('in_use').textContent = data.in_use;
+      document.getElementById('idle').textContent = data.idle;
+      document.getElementById('offline').textContent = data.offline;
+
+      const tbody = document.getElementById('machine-list');
+      if (!data.machines.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="empty">暂无机器数据</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = data.machines.map(m => `
+        <tr data-host="${m.hostname}" class="${m.hostname === selectedHost ? 'selected' : ''}">
+          <td>${m.hostname}</td>
+          <td>${m.username}</td>
+          <td><span class="badge ${m.status}">${STATUS_LABELS[m.status] || m.status}</span></td>
+          <td>${fmtTime(m.last_activity)}</td>
+          <td>${fmtTime(m.last_seen)}</td>
+        </tr>
+      `).join('');
+
+      tbody.querySelectorAll('tr[data-host]').forEach(row => {
+        row.addEventListener('click', () => {
+          selectedHost = row.dataset.host;
+          renderTable(data);
+          loadChart(selectedHost);
+        });
+      });
+    }
+
+    async function loadMachines() {
+      try {
+        const resp = await fetch('/api/machines');
+        const data = await resp.json();
+        renderTable(data);
+        document.getElementById('last-update').textContent = new Date().toLocaleTimeString('zh-CN');
+      } catch (e) {
+        console.error('Failed to load machines', e);
+      }
+    }
+
+    async function loadChart(hostname) {
+      const panel = document.getElementById('chart-panel');
+      panel.style.display = 'block';
+      document.getElementById('chart-title').textContent =
+        `${hostname} — 今日使用统计（分钟）`;
+
+      const today = new Date().toISOString().slice(0, 10);
+      const resp = await fetch(`/api/stats/${encodeURIComponent(hostname)}?date=${today}`);
+      const data = await resp.json();
+
+      const labels = data.hours.map(h => `${h.hour}:00`);
+      const values = data.hours.map(h => h.in_use_minutes);
+
+      if (chart) chart.destroy();
+      chart = new Chart(document.getElementById('usage-chart'), {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [{
+            label: '使用中（分钟）',
+            data: values,
+            backgroundColor: '#22c55e',
+            borderRadius: 4,
+          }]
+        },
+        options: {
+          responsive: true,
+          scales: { y: { beginAtZero: true, max: 60, title: { display: true, text: '分钟' } } },
+          plugins: { legend: { display: false } }
+        }
+      });
+    }
+
+    loadMachines();
+    setInterval(loadMachines, 15000);
+  </script>
+</body>
+</html>
