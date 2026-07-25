@@ -14,6 +14,7 @@ agent/config.yaml
 
 # Runtime data and logs
 server/*.db
+server/*.db-*
 *.sqlite3
 *.log
 

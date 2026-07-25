@@ -1,4 +1,7 @@
-server_url: "http://192.168.1.100:8080"
+# HTTP is allowed only for local or isolated testing. Production must use HTTPS.
+server_url: "http://127.0.0.1:8080"
+# Leave empty for HTTP local testing. Set to the internal CA PEM file before enabling HTTPS.
+ca_bundle_path: ""
 idle_threshold_seconds: 600
 poll_interval_seconds: 15
 heartbeat_interval_seconds: 60

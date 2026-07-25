@@ -1,0 +1,5 @@
+# Validated baseline for the Windows 7-compatible build environment (Python 3.8).
+# Build the offline wheelhouse from this file and record wheel SHA-256 values in release manifests.
+pywin32==306
+requests==2.28.2
+PyYAML==6.0.1

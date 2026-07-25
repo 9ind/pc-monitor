@@ -1,71 +1,41 @@
 @echo off
 setlocal
 
-:: PC Monitor Agent 安装脚本
-:: 需要以管理员身份运行
-
-set SERVICE_NAME=PCMonitorAgent
-set INSTALL_DIR=%~dp0
+:: Installs an interactive per-user agent. No administrator rights are required.
+:: The task starts only while the current user is logged on, so it can observe
+:: that user's keyboard/mouse idle time rather than Session 0 service input.
+set TASK_NAME=PCMonitorAgent
+set SOURCE_DIR=%~dp0
+set INSTALL_DIR=%LOCALAPPDATA%\PCMonitorAgent
 
 echo ========================================
-echo   PC Monitor Agent 安装
+echo   PC Monitor Agent ^(current user^)
 echo ========================================
 
-:: 检查管理员权限
-net session >nul 2>&1
+if not exist "%SOURCE_DIR%pc-monitor-agent.exe" (
+    echo [ERROR] pc-monitor-agent.exe was not found beside this script.
+    pause
+    exit /b 1
+)
+
+if not exist "%SOURCE_DIR%config.yaml" (
+    echo [ERROR] config.yaml was not found. Copy and configure the example first.
+    pause
+    exit /b 1
+)
+
+if not exist "%INSTALL_DIR%" mkdir "%INSTALL_DIR%"
+copy /y "%SOURCE_DIR%pc-monitor-agent.exe" "%INSTALL_DIR%\pc-monitor-agent.exe" >nul
+copy /y "%SOURCE_DIR%config.yaml" "%INSTALL_DIR%\config.yaml" >nul
+
+schtasks /Create /TN "%TASK_NAME%" /TR "\"%INSTALL_DIR%\pc-monitor-agent.exe\" --config \"%INSTALL_DIR%\config.yaml\"" /SC ONLOGON /RU "%USERNAME%" /IT /RL LIMITED /F
 if %errorlevel% neq 0 (
-    echo [错误] 请以管理员身份运行此脚本
+    echo [ERROR] Failed to create the interactive logon task.
     pause
     exit /b 1
 )
 
-:: 检查文件
-if not exist "%INSTALL_DIR%pc-monitor-service.exe" (
-    echo [错误] 找不到 pc-monitor-service.exe
-    echo 请先将打包好的 exe 文件放到 installer 目录
-    pause
-    exit /b 1
-)
-
-if not exist "%INSTALL_DIR%config.yaml" (
-    echo [错误] 找不到 config.yaml，请先配置服务器地址
-    pause
-    exit /b 1
-)
-
-:: 停止并删除旧服务
-sc query %SERVICE_NAME% >nul 2>&1
-if %errorlevel% equ 0 (
-    echo 停止旧服务...
-    sc stop %SERVICE_NAME%
-    timeout /t 3 /nobreak >nul
-    sc delete %SERVICE_NAME%
-    timeout /t 2 /nobreak >nul
-)
-
-:: 安装服务
-echo 安装 Windows 服务...
-"%INSTALL_DIR%pc-monitor-service.exe" install
-
-if %errorlevel% neq 0 (
-    echo [错误] 服务安装失败
-    pause
-    exit /b 1
-)
-
-:: 启动服务
-echo 启动服务...
-sc start %SERVICE_NAME%
-
-if %errorlevel% neq 0 (
-    echo [警告] 服务启动失败，请检查 config.yaml 中的 server_url
-    pause
-    exit /b 1
-)
-
-echo.
-echo [成功] PC Monitor Agent 已安装并启动
-echo 服务名称: %SERVICE_NAME%
-echo 安装目录: %INSTALL_DIR%
-echo.
+schtasks /Run /TN "%TASK_NAME%" >nul 2>&1
+echo [OK] Installed for %USERNAME% in %INSTALL_DIR%
+echo [WARNING] HTTP is for local or isolated testing only. Do not use it in production.
 pause

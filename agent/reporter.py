@@ -7,6 +7,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Optional
+from urllib.parse import urlparse
 
 import requests
 import yaml
@@ -66,7 +67,10 @@ def send_heartbeat(
     session: Optional[requests.Session] = None,
 ) -> bool:
     """POST heartbeat to server with retries."""
-    url = config["server_url"].rstrip("/") + "/api/heartbeat"
+    server_url = config["server_url"].rstrip("/")
+    if urlparse(server_url).scheme == "http":
+        logger.warning("HTTP transport is enabled for local testing only; do not use it in production")
+    url = server_url + "/api/heartbeat"
     headers = {"Content-Type": "application/json"}
     secret = config.get("shared_secret", "")
     if secret:
@@ -78,7 +82,8 @@ def send_heartbeat(
 
     for attempt in range(1, attempts + 1):
         try:
-            resp = http.post(url, json=payload, headers=headers, timeout=10)
+            verify = config.get("ca_bundle_path") or True
+            resp = http.post(url, json=payload, headers=headers, timeout=10, verify=verify)
             resp.raise_for_status()
             logger.info(
                 "Heartbeat sent: status=%s idle=%.1fs",

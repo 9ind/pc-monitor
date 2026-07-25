@@ -10,7 +10,7 @@ SERVER_DIR = Path(__file__).parent / "server"
 sys.path.insert(0, str(SERVER_DIR))
 
 from database import SessionLocal, init_db
-from models import Machine, StatusEvent
+from models import HeartbeatSample, HourlyStat, Machine, StatusEvent
 from aggregator import aggregate_hourly_stats
 
 
@@ -29,19 +29,13 @@ def test_database():
             agent_version="1.0.0",
         )
         db.merge(machine)
-        db.add(
-            StatusEvent(
-                hostname="TEST-PC-01",
-                status="in_use",
-                timestamp=datetime.utcnow() - timedelta(hours=2),
-            )
-        )
-        db.add(
-            StatusEvent(
-                hostname="TEST-PC-01",
-                status="idle",
-                timestamp=datetime.utcnow() - timedelta(hours=1),
-            )
+        now = datetime.utcnow()
+        db.add_all(
+            [
+                HeartbeatSample(hostname="TEST-PC-01", status="in_use", received_at=now - timedelta(seconds=120)),
+                HeartbeatSample(hostname="TEST-PC-01", status="in_use", received_at=now - timedelta(seconds=60)),
+                HeartbeatSample(hostname="TEST-PC-01", status="idle", received_at=now - timedelta(seconds=10)),
+            ]
         )
         db.commit()
 
@@ -50,12 +44,12 @@ def test_database():
         assert m is not None, "Machine should exist"
         assert m.status == "in_use", f"Expected in_use, got {m.status}"
 
-        events = (
-            db.query(StatusEvent)
-            .filter(StatusEvent.hostname == "TEST-PC-01")
+        samples = (
+            db.query(HeartbeatSample)
+            .filter(HeartbeatSample.hostname == "TEST-PC-01")
             .count()
         )
-        assert events >= 2, f"Expected >=2 events, got {events}"
+        assert samples == 3, f"Expected 3 samples, got {samples}"
 
         # Test aggregation
         today = datetime.utcnow().date()
@@ -63,6 +57,8 @@ def test_database():
         print(f"  Aggregation produced {rows} hourly stat rows")
 
         # Cleanup test data
+        db.query(HourlyStat).filter(HourlyStat.hostname == "TEST-PC-01").delete()
+        db.query(HeartbeatSample).filter(HeartbeatSample.hostname == "TEST-PC-01").delete()
         db.query(StatusEvent).filter(StatusEvent.hostname == "TEST-PC-01").delete()
         db.query(Machine).filter(Machine.hostname == "TEST-PC-01").delete()
         db.commit()
@@ -101,7 +97,80 @@ def test_api_models():
         idle_seconds=10.0,
     )
     assert payload.hostname == "TEST"
+    try:
+        HeartbeatRequest(
+            hostname="<img src=x onerror=alert(1)>",
+            username="user",
+            status="in_use",
+            last_activity=datetime.utcnow(),
+        )
+        raise AssertionError("Unsafe hostname should be rejected")
+    except ValueError:
+        pass
     print("[PASS] API schema test")
+    return True
+
+
+def test_api_endpoints():
+    from fastapi.testclient import TestClient
+    from main import app
+
+    hostname = "TEST-API-01"
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/heartbeat",
+            json={
+                "hostname": hostname,
+                "username": "testuser",
+                "status": "in_use",
+                "last_activity": datetime.utcnow().isoformat(),
+                "idle_seconds": 5,
+            },
+        )
+        assert response.status_code == 200, response.text
+        machines = client.get("/api/machines")
+        assert machines.status_code == 200
+        assert "today_usage_minutes" in machines.json()["machines"][0]
+        rejected = client.post(
+            "/api/heartbeat",
+            json={
+                "hostname": "<script>alert(1)</script>",
+                "username": "testuser",
+                "status": "in_use",
+                "last_activity": datetime.utcnow().isoformat(),
+            },
+        )
+        assert rejected.status_code == 422, rejected.text
+        oversized = client.post(
+            "/api/heartbeat",
+            content="x" * 17000,
+            headers={"content-type": "application/json"},
+        )
+        assert oversized.status_code == 413, oversized.text
+
+    db = SessionLocal()
+    try:
+        db.query(HeartbeatSample).filter(HeartbeatSample.hostname == hostname).delete()
+        db.query(StatusEvent).filter(StatusEvent.hostname == hostname).delete()
+        db.query(HourlyStat).filter(HourlyStat.hostname == hostname).delete()
+        db.query(Machine).filter(Machine.hostname == hostname).delete()
+        db.commit()
+    finally:
+        db.close()
+    print("[PASS] API endpoint test")
+    return True
+
+
+def test_dashboard_is_offline_safe():
+    dashboard = (SERVER_DIR / "templates" / "dashboard.html").read_text(encoding="utf-8")
+    assert "cdn.jsdelivr.net" not in dashboard
+    assert "${m.hostname}" not in dashboard
+    assert (SERVER_DIR / "static" / "usage-chart.js").exists()
+    assert "终端行为在线监测" in dashboard
+    assert "最后心跳" not in dashboard
+    assert "host-select" in dashboard
+    assert "table-scroller" in dashboard
+    print("[PASS] Dashboard offline/XSS test")
     return True
 
 
@@ -113,6 +182,8 @@ def main():
     results = []
     results.append(("Idle Detector", test_idle_detector()))
     results.append(("API Models", test_api_models()))
+    results.append(("API Endpoints", test_api_endpoints()))
+    results.append(("Dashboard", test_dashboard_is_offline_safe()))
     results.append(("Database", test_database()))
 
     print("=" * 50)

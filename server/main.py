@@ -7,15 +7,17 @@ from pathlib import Path
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from aggregator import run_aggregation_for_today
 from api import heartbeat, machines
 from database import init_db
+from retention import run_retention
 
 logger = logging.getLogger(__name__)
+MAX_REQUEST_BYTES = int(os.environ.get("PC_MONITOR_MAX_REQUEST_BYTES", "16384"))
 
 BASE_DIR = Path(__file__).parent
 scheduler = BackgroundScheduler()
@@ -32,8 +34,10 @@ async def lifespan(app: FastAPI):
         run_aggregation_for_today,
         "cron",
         minute=5,
-        id="hourly_aggregation",
+        id="usage_aggregation",
     )
+    scheduler.add_job(heartbeat.run_offline_marking, "interval", seconds=30, id="offline_marking")
+    scheduler.add_job(run_retention, "cron", hour=3, minute=10, id="data_retention")
     scheduler.start()
     logger.info("PC Monitor Server started")
     yield
@@ -42,6 +46,18 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="PC Monitor Server", version="1.0.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def reject_oversized_requests(request: Request, call_next):
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > MAX_REQUEST_BYTES:
+                return JSONResponse(status_code=413, content={"detail": "Request body too large"})
+        except ValueError:
+            return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length"})
+    return await call_next(request)
 
 app.include_router(heartbeat.router, prefix="/api", tags=["heartbeat"])
 app.include_router(machines.router, prefix="/api", tags=["machines"])

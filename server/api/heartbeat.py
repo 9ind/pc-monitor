@@ -1,19 +1,25 @@
 """Heartbeat API endpoint."""
 
 import os
+import threading
+from collections import defaultdict, deque
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
-from database import get_db
-from models import Machine, StatusEvent
+from database import SessionLocal, get_db
+from models import HeartbeatSample, Machine, StatusEvent
 from schemas import HeartbeatRequest
 
 router = APIRouter()
 
 OFFLINE_THRESHOLD_SECONDS = int(os.environ.get("PC_MONITOR_OFFLINE_SECONDS", "180"))
 SHARED_SECRET = os.environ.get("PC_MONITOR_SHARED_SECRET", "")
+MAX_MACHINES = int(os.environ.get("PC_MONITOR_MAX_MACHINES", "500"))
+RATE_LIMIT_PER_MINUTE = int(os.environ.get("PC_MONITOR_RATE_LIMIT_PER_MINUTE", "120"))
+_rate_limit_lock = threading.Lock()
+_request_times = defaultdict(deque)
 
 
 def _check_secret(x_shared_secret: str = Header(default="")):
@@ -21,14 +27,33 @@ def _check_secret(x_shared_secret: str = Header(default="")):
         raise HTTPException(status_code=401, detail="Invalid shared secret")
 
 
+def _check_rate_limit(request: Request) -> None:
+    """Bound accidental or hostile heartbeat floods in the single-process server."""
+    source = request.client.host if request.client else "unknown"
+    now = datetime.utcnow()
+    cutoff = now - timedelta(minutes=1)
+    with _rate_limit_lock:
+        timestamps = _request_times[source]
+        while timestamps and timestamps[0] < cutoff:
+            timestamps.popleft()
+        if len(timestamps) >= RATE_LIMIT_PER_MINUTE:
+            raise HTTPException(status_code=429, detail="Heartbeat rate limit exceeded")
+        timestamps.append(now)
+
+
 @router.post("/heartbeat")
 def receive_heartbeat(
     payload: HeartbeatRequest,
+    request: Request,
     db: Session = Depends(get_db),
     _: None = Depends(_check_secret),
 ):
-    now = datetime.now()
+    _check_rate_limit(request)
+    now = datetime.utcnow()
     machine = db.get(Machine, payload.hostname)
+
+    if machine is None and db.query(Machine).count() >= MAX_MACHINES:
+        raise HTTPException(status_code=503, detail="Machine capacity reached")
 
     status_changed = machine is None or machine.status != payload.status
 
@@ -51,13 +76,21 @@ def receive_heartbeat(
         )
         db.add(event)
 
+    db.add(
+        HeartbeatSample(
+            hostname=payload.hostname,
+            status=payload.status,
+            received_at=now,
+        )
+    )
+
     db.commit()
     return {"ok": True, "hostname": payload.hostname, "status": payload.status}
 
 
 def mark_offline_machines(db: Session) -> int:
     """Mark machines as offline if no heartbeat within threshold."""
-    cutoff = datetime.now() - timedelta(seconds=OFFLINE_THRESHOLD_SECONDS)
+    cutoff = datetime.utcnow() - timedelta(seconds=OFFLINE_THRESHOLD_SECONDS)
     machines = (
         db.query(Machine)
         .filter(Machine.last_seen < cutoff, Machine.status != "offline")
@@ -71,10 +104,18 @@ def mark_offline_machines(db: Session) -> int:
                 StatusEvent(
                     hostname=machine.hostname,
                     status="offline",
-                    timestamp=datetime.now(),
+                    timestamp=datetime.utcnow(),
                 )
             )
             count += 1
     if count:
         db.commit()
     return count
+
+
+def run_offline_marking() -> int:
+    db = SessionLocal()
+    try:
+        return mark_offline_machines(db)
+    finally:
+        db.close()
