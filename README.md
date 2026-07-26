@@ -37,6 +37,7 @@ uvicorn main:app --host 127.0.0.1 --port 8080
 | `PC_MONITOR_RATE_LIMIT_PER_MINUTE` | `120` | 每来源 IP 的心跳上限 |
 | `PC_MONITOR_MAX_MACHINES` | `500` | 可登记机器数上限 |
 | `PC_MONITOR_MAX_REQUEST_BYTES` | `16384` | 单个 HTTP 请求体上限 |
+| `PC_MONITOR_TIMEZONE` | `Asia/Shanghai` | 统计自然日与仪表盘时间使用的业务时区 |
 
 ### 2. 部署 Agent（开发模式）
 

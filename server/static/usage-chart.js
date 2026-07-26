@@ -35,8 +35,14 @@ function renderUsageChart(canvas, labels, values) {
   const slot = (width - left - 10) / values.length;
   values.forEach((value, index) => {
     const barHeight = Math.max(0, Math.min(60, value)) / 60 * chartHeight;
+    const centerX = left + index * slot + slot / 2;
     context.fillStyle = "#22c55e";
     context.fillRect(left + index * slot + 2, bottom - barHeight, Math.max(1, slot - 4), barHeight);
-    if (index % 2 === 0) context.fillText(labels[index], left + index * slot, height - 10);
+    context.textAlign = "center";
+    if (value > 0) {
+      context.fillStyle = "#16a34a";
+      context.fillText(String(value), centerX, Math.max(12, bottom - barHeight - 6));
+    }
+    context.fillText(labels[index], centerX, height - 10);
   });
 }

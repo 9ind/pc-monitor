@@ -3,7 +3,7 @@
 import os
 import threading
 from collections import defaultdict, deque
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from database import SessionLocal, get_db
 from models import HeartbeatSample, Machine, StatusEvent
 from schemas import HeartbeatRequest
+from time_utils import normalize_activity_time, utc_now
 
 router = APIRouter()
 
@@ -30,7 +31,7 @@ def _check_secret(x_shared_secret: str = Header(default="")):
 def _check_rate_limit(request: Request) -> None:
     """Bound accidental or hostile heartbeat floods in the single-process server."""
     source = request.client.host if request.client else "unknown"
-    now = datetime.utcnow()
+    now = utc_now()
     cutoff = now - timedelta(minutes=1)
     with _rate_limit_lock:
         timestamps = _request_times[source]
@@ -49,7 +50,7 @@ def receive_heartbeat(
     _: None = Depends(_check_secret),
 ):
     _check_rate_limit(request)
-    now = datetime.utcnow()
+    now = utc_now()
     machine = db.get(Machine, payload.hostname)
 
     if machine is None and db.query(Machine).count() >= MAX_MACHINES:
@@ -63,7 +64,7 @@ def receive_heartbeat(
 
     machine.username = payload.username
     machine.status = payload.status
-    machine.last_activity = payload.last_activity.replace(tzinfo=None)
+    machine.last_activity = normalize_activity_time(payload.last_activity)
     machine.last_seen = now
     machine.idle_seconds = payload.idle_seconds
     machine.agent_version = payload.agent_version
@@ -90,7 +91,7 @@ def receive_heartbeat(
 
 def mark_offline_machines(db: Session) -> int:
     """Mark machines as offline if no heartbeat within threshold."""
-    cutoff = datetime.utcnow() - timedelta(seconds=OFFLINE_THRESHOLD_SECONDS)
+    cutoff = utc_now() - timedelta(seconds=OFFLINE_THRESHOLD_SECONDS)
     machines = (
         db.query(Machine)
         .filter(Machine.last_seen < cutoff, Machine.status != "offline")
@@ -104,7 +105,7 @@ def mark_offline_machines(db: Session) -> int:
                 StatusEvent(
                     hostname=machine.hostname,
                     status="offline",
-                    timestamp=datetime.utcnow(),
+                    timestamp=utc_now(),
                 )
             )
             count += 1

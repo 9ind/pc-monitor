@@ -2,10 +2,11 @@
 
 import logging
 import os
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 
 from database import SessionLocal
 from models import HeartbeatSample, HourlyStat, StatusEvent
+from time_utils import monitor_today, utc_now
 
 logger = logging.getLogger(__name__)
 RETENTION_DAYS = int(os.environ.get("PC_MONITOR_RETENTION_DAYS", "90"))
@@ -13,8 +14,8 @@ RETENTION_DAYS = int(os.environ.get("PC_MONITOR_RETENTION_DAYS", "90"))
 
 def run_retention() -> None:
     """Delete monitoring data older than the configured retention window."""
-    timestamp_cutoff = datetime.utcnow() - timedelta(days=RETENTION_DAYS)
-    date_cutoff = date.today() - timedelta(days=RETENTION_DAYS)
+    timestamp_cutoff = utc_now() - timedelta(days=RETENTION_DAYS)
+    date_cutoff = monitor_today() - timedelta(days=RETENTION_DAYS)
     db = SessionLocal()
     try:
         deleted = {

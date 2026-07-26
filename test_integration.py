@@ -2,7 +2,7 @@
 
 import sys
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # Add server to path
@@ -12,6 +12,7 @@ sys.path.insert(0, str(SERVER_DIR))
 from database import SessionLocal, init_db
 from models import HeartbeatSample, HourlyStat, Machine, StatusEvent
 from aggregator import aggregate_hourly_stats
+from time_utils import MONITOR_TIMEZONE, monitor_today, normalize_activity_time, utc_for_response, utc_now
 
 
 def test_database():
@@ -23,13 +24,13 @@ def test_database():
             hostname="TEST-PC-01",
             username="testuser",
             status="in_use",
-            last_activity=datetime.utcnow(),
-            last_seen=datetime.utcnow(),
+            last_activity=utc_now(),
+            last_seen=utc_now(),
             idle_seconds=30.0,
             agent_version="1.0.0",
         )
         db.merge(machine)
-        now = datetime.utcnow()
+        now = utc_now()
         db.add_all(
             [
                 HeartbeatSample(hostname="TEST-PC-01", status="in_use", received_at=now - timedelta(seconds=120)),
@@ -52,7 +53,7 @@ def test_database():
         assert samples == 3, f"Expected 3 samples, got {samples}"
 
         # Test aggregation
-        today = datetime.utcnow().date()
+        today = monitor_today()
         rows = aggregate_hourly_stats(db, today, "TEST-PC-01")
         print(f"  Aggregation produced {rows} hourly stat rows")
 
@@ -93,7 +94,7 @@ def test_api_models():
         hostname="TEST",
         username="user",
         status="in_use",
-        last_activity=datetime.utcnow(),
+        last_activity=utc_now(),
         idle_seconds=10.0,
     )
     assert payload.hostname == "TEST"
@@ -102,12 +103,68 @@ def test_api_models():
             hostname="<img src=x onerror=alert(1)>",
             username="user",
             status="in_use",
-            last_activity=datetime.utcnow(),
+            last_activity=utc_now(),
         )
         raise AssertionError("Unsafe hostname should be rejected")
     except ValueError:
         pass
     print("[PASS] API schema test")
+    return True
+
+
+def test_time_normalization_and_aggregation():
+    """验证 UTC 展示与高频心跳的分钟累计。"""
+    normalized = normalize_activity_time(
+        datetime(2026, 7, 25, 15, 4, 35, tzinfo=timezone(timedelta(hours=8)))
+    )
+    assert normalized == datetime(2026, 7, 25, 7, 4, 35)
+    assert utc_for_response(normalized).isoformat().endswith("+00:00")
+
+    hostname = "TEST-PC-INTERVAL"
+    init_db()
+    db = SessionLocal()
+    try:
+        now = utc_now() - timedelta(minutes=10)
+        target_date = now.replace(tzinfo=timezone.utc).astimezone(MONITOR_TIMEZONE).date()
+        db.add(
+            Machine(
+                hostname=hostname,
+                username="testuser",
+                status="in_use",
+                last_activity=now,
+                last_seen=now,
+                idle_seconds=0,
+                agent_version="1.0.0",
+            )
+        )
+        db.add_all(
+            [
+                HeartbeatSample(
+                    hostname=hostname,
+                    status="in_use",
+                    received_at=now - timedelta(seconds=300 - offset),
+                )
+                for offset in range(0, 291, 10)
+            ]
+            + [HeartbeatSample(hostname=hostname, status="idle", received_at=now)]
+        )
+        db.commit()
+
+        aggregate_hourly_stats(db, target_date, hostname)
+        minutes = (
+            db.query(HourlyStat.in_use_minutes)
+            .filter(HourlyStat.hostname == hostname)
+            .all()
+        )
+        assert sum(value for value, in minutes) == 5, minutes
+    finally:
+        db.query(HourlyStat).filter(HourlyStat.hostname == hostname).delete()
+        db.query(HeartbeatSample).filter(HeartbeatSample.hostname == hostname).delete()
+        db.query(StatusEvent).filter(StatusEvent.hostname == hostname).delete()
+        db.query(Machine).filter(Machine.hostname == hostname).delete()
+        db.commit()
+        db.close()
+    print("[PASS] Timezone and heartbeat interval aggregation test")
     return True
 
 
@@ -123,7 +180,7 @@ def test_api_endpoints():
                 "hostname": hostname,
                 "username": "testuser",
                 "status": "in_use",
-                "last_activity": datetime.utcnow().isoformat(),
+                "last_activity": utc_now().replace(tzinfo=timezone.utc).isoformat(),
                 "idle_seconds": 5,
             },
         )
@@ -137,7 +194,7 @@ def test_api_endpoints():
                 "hostname": "<script>alert(1)</script>",
                 "username": "testuser",
                 "status": "in_use",
-                "last_activity": datetime.utcnow().isoformat(),
+                "last_activity": utc_now().replace(tzinfo=timezone.utc).isoformat(),
             },
         )
         assert rejected.status_code == 422, rejected.text
@@ -181,6 +238,7 @@ def main():
 
     results = []
     results.append(("Idle Detector", test_idle_detector()))
+    results.append(("Timezone", test_time_normalization_and_aggregation()))
     results.append(("API Models", test_api_models()))
     results.append(("API Endpoints", test_api_endpoints()))
     results.append(("Dashboard", test_dashboard_is_offline_safe()))

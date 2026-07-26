@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>终端行为在线监测</title>
-  <script src="/static/usage-chart.js" defer></script>
+  <script src="/static/usage-chart.js?v=2" defer></script>
   <style>
     :root {
       --ink: #14213d;
@@ -182,7 +182,7 @@
         if (!response.ok) throw new Error('Failed to load stats');
         const data = await response.json();
         canvas.hidden = false; empty.hidden = true;
-        renderUsageChart(canvas, data.hours.map(item => String(item.hour).padStart(2, '0')), data.hours.map(item => item.in_use_minutes));
+        renderUsageChart(canvas, data.hours.map(item => String(item.hour)), data.hours.map(item => item.in_use_minutes));
       } catch (error) { canvas.hidden = true; empty.hidden = false; empty.textContent = '使用统计加载失败，请稍后重试'; }
     }
 

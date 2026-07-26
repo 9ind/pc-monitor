@@ -1,7 +1,7 @@
 """Win32 idle time detection via GetLastInputInfo."""
 
 import ctypes
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Tuple
 
 
@@ -24,9 +24,9 @@ def get_idle_seconds() -> float:
 
 
 def get_last_activity_time() -> datetime:
-    """Return estimated datetime of last user input."""
+    """返回估算的最近用户输入 UTC 时间。"""
     idle_seconds = get_idle_seconds()
-    return datetime.now() - timedelta(seconds=idle_seconds)
+    return datetime.now(timezone.utc) - timedelta(seconds=idle_seconds)
 
 
 def get_status(idle_threshold: int = IDLE_THRESHOLD_SECONDS) -> Tuple[str, float]:

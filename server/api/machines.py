@@ -1,6 +1,6 @@
 """Machines and stats API endpoints."""
 
-from datetime import date, datetime
+from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -12,6 +12,7 @@ from aggregator import aggregate_hourly_stats
 from database import get_db
 from models import HourlyStat, Machine
 from schemas import DailyStatsResponse, HourlyStatResponse, MachineResponse, MachinesSummary
+from time_utils import monitor_today, utc_for_response
 
 router = APIRouter()
 
@@ -19,7 +20,7 @@ router = APIRouter()
 @router.get("/machines", response_model=MachinesSummary)
 def list_machines(db: Session = Depends(get_db)):
     mark_offline_machines(db)
-    target_date = datetime.utcnow().date()
+    target_date = monitor_today()
     # Small local-test deployments refresh the current-day summaries with the
     # same bounded-heartbeat logic used by the per-device chart.
     aggregate_hourly_stats(db, target_date)
@@ -31,12 +32,16 @@ def list_machines(db: Session = Depends(get_db)):
         .all()
     )
     usage_by_host = {hostname: int(minutes) for hostname, minutes in usage_rows}
-    items = [
-        MachineResponse.model_validate(m).model_copy(
-            update={"today_usage_minutes": usage_by_host.get(m.hostname, 0)}
+    items = []
+    for machine in machines:
+        item = MachineResponse.model_validate(machine).model_copy(
+            update={
+                "last_activity": utc_for_response(machine.last_activity),
+                "last_seen": utc_for_response(machine.last_seen),
+                "today_usage_minutes": usage_by_host.get(machine.hostname, 0),
+            }
         )
-        for m in machines
-    ]
+        items.append(item)
     return MachinesSummary(
         total=len(items),
         in_use=sum(1 for m in items if m.status == "in_use"),
@@ -53,7 +58,7 @@ def get_hourly_stats(
     db: Session = Depends(get_db),
 ):
     if target_date is None:
-        target_date = date.today()
+        target_date = monitor_today()
 
     machine = db.get(Machine, hostname)
     if machine is None:
