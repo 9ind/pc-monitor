@@ -1,0 +1,10 @@
+# 将 <SERVER_IP> 改为已保留的服务器内网 IPv4 地址后再运行 install.bat。
+# HTTP 仅用于隔离试点网络；正式内网必须切换为 HTTPS 并填写 CA 路径。
+server_url: "http://<SERVER_IP>:8080"
+ca_bundle_path: ""
+idle_threshold_seconds: 600
+poll_interval_seconds: 15
+heartbeat_interval_seconds: 60
+retry_attempts: 3
+retry_delay_seconds: 5
+shared_secret: ""

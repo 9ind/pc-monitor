@@ -4,10 +4,12 @@
 
 > **当前安全边界：仅限本机或隔离测试网络。** 本版本允许 HTTP、未实现 Agent 身份认证，且仪表盘对可访问网络开放。它不能用于考勤、绩效、安全审计或正式生产内网。
 
+离线隔离试点的完整操作请阅读 [DEPLOYMENT_GUIDE_CN.md](DEPLOYMENT_GUIDE_CN.md)。试点部署可按来源 IP 限制 Agent 上报和仪表盘访问，但 HTTP 本身仍不能抵御窃听或伪造。
+
 ## 架构
 
 ```
-被监测电脑 (用户登录任务 Agent)  ──POST /api/heartbeat──▶  中心服务器 (FastAPI + SQLite)
+被监测电脑 (用户登录启动项 Agent)  ──POST /api/heartbeat──▶  中心服务器 (FastAPI + SQLite)
                                                                     │
                                                             Web 仪表盘 (浏览器)
 ```
@@ -70,7 +72,7 @@ python agent.py --debug
 python agent.py --once
 ```
 
-### 3. 部署 Agent（交互式登录任务）
+### 3. 部署 Agent（用户登录启动项）
 
 1. 在 **Python 3.8** 环境（兼容 Win7）中打包：
 
@@ -82,9 +84,9 @@ pyinstaller build.spec
 
 2. 将 `dist/pc-monitor-agent.exe` 和 `config.yaml` 复制到 `installer/` 目录
 3. 由要被监测的 Windows 用户运行 `installer/install.bat`，无需管理员权限
-4. 安装脚本创建 `PCMonitorAgent` 登录任务；只有该用户登录时 Agent 才运行
+4. 安装脚本创建 `PCMonitorAgent.cmd` 登录启动项；只有该用户登录时 Agent 才运行
 
-卸载：以管理员身份运行 `installer/uninstall.bat`
+卸载：由当前用户运行 `installer/uninstall.bat`
 
 ## 判定逻辑
 
@@ -169,7 +171,7 @@ python test_integration.py
 
 ## 注意事项
 
-- Agent 作为用户登录任务运行，以读取该交互会话的输入状态；它不是 Windows 服务。
+- Agent 作为用户登录启动项运行，以读取该交互会话的输入状态；它不是 Windows 服务。
 - HTTP、无 Agent 身份认证和开放仪表盘仅限本机/隔离测试。正式部署前必须引入 HTTPS、设备身份认证与管理访问控制。
 - 服务器每 30 秒检查一次离线状态；连续 3 分钟无心跳将标记为离线。
 - 本地静态资源不依赖公网 CDN；离线环境也能显示图表。

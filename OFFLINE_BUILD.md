@@ -1,7 +1,7 @@
 # 离线构建与测试交付
 
-本项目的离线交付以 `agent/requirements.lock` 和 `server/requirements.lock` 为唯一依赖输入。请在受控构建机中下载对应 Python 版本、操作系统和 CPU 架构的 wheel，并将其与 SHA-256 清单、SBOM 和构建日志一起导入隔离网络。
+请以 [DEPLOYMENT_GUIDE_CN.md](DEPLOYMENT_GUIDE_CN.md) 作为唯一部署教程。联网构建机使用 `installer\Build-OfflineRelease.ps1` 生成包含 Python 运行时、离线 wheel、Agent、SHA-256 清单、SBOM 和构建日志的发布目录。
 
-Windows Agent 必须分别在 Windows 7、Windows 10 和 Windows 11 的真实登录用户会话中验证：登录任务启动、键鼠状态切换、断网重试、HTTP 本地测试通信和卸载。代码签名需要组织提供签名证书；仓库不包含私钥，也不会生成伪签名。
+发布前必须在 Win7、Win10、Win11 的真实用户登录会话中验证登录任务启动、键鼠状态切换、断网重试、重启恢复和卸载。代码签名需要组织提供证书；仓库不包含私钥，也不会生成伪签名。
 
-当前版本使用 HTTP 仅作本机或隔离测试。不得将其部署到生产内网或公网。
+当前 HTTP 版本仅可用于隔离试点网络。不得部署到生产内网或公网。

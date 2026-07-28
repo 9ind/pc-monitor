@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from aggregator import run_aggregation_for_today
+from access_control import AccessPolicy
 from api import heartbeat, machines
 from database import init_db
 from retention import run_retention
@@ -21,6 +22,7 @@ MAX_REQUEST_BYTES = int(os.environ.get("PC_MONITOR_MAX_REQUEST_BYTES", "16384"))
 
 BASE_DIR = Path(__file__).parent
 scheduler = BackgroundScheduler()
+access_policy = AccessPolicy.from_environment()
 
 
 @asynccontextmanager
@@ -29,6 +31,7 @@ async def lifespan(app: FastAPI):
         level=logging.INFO,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     )
+    access_policy.validate()
     init_db()
     scheduler.add_job(
         run_aggregation_for_today,
@@ -57,6 +60,19 @@ async def reject_oversized_requests(request: Request, call_next):
                 return JSONResponse(status_code=413, content={"detail": "Request body too large"})
         except ValueError:
             return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length"})
+    return await call_next(request)
+
+
+@app.middleware("http")
+async def restrict_trial_access(request: Request, call_next):
+    """在隔离试点环境中按来源地址限制 HTTP 请求。"""
+    source = request.client.host if request.client else None
+    if request.method == "POST" and request.url.path == "/api/heartbeat":
+        allowed = access_policy.allows_agent(source)
+    else:
+        allowed = access_policy.allows_dashboard(source)
+    if not allowed:
+        return JSONResponse(status_code=403, content={"detail": "Access denied"})
     return await call_next(request)
 
 app.include_router(heartbeat.router, prefix="/api", tags=["heartbeat"])

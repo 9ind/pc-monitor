@@ -12,6 +12,7 @@ sys.path.insert(0, str(SERVER_DIR))
 from database import SessionLocal, init_db
 from models import HeartbeatSample, HourlyStat, Machine, StatusEvent
 from aggregator import aggregate_hourly_stats
+from access_control import AccessPolicy
 from time_utils import MONITOR_TIMEZONE, monitor_today, normalize_activity_time, utc_for_response, utc_now
 
 
@@ -109,6 +110,52 @@ def test_api_models():
     except ValueError:
         pass
     print("[PASS] API schema test")
+    return True
+
+
+def test_access_policy():
+    """验证试点网段和管理员 IP 的访问边界。"""
+    policy = AccessPolicy.from_values(
+        "192.168.10.0/24",
+        "192.168.10.20,192.168.10.21",
+        enforce=True,
+    )
+    assert policy.allows_agent("192.168.10.88")
+    assert not policy.allows_agent("192.168.11.88")
+    assert policy.allows_dashboard("192.168.10.20")
+    assert not policy.allows_dashboard("192.168.10.88")
+    assert policy.allows_dashboard("127.0.0.1")
+    try:
+        AccessPolicy.from_values("", "192.168.10.20", enforce=True)
+        raise AssertionError("Empty Agent networks should be rejected")
+    except ValueError:
+        pass
+    print("[PASS] Trial access policy test")
+    return True
+
+
+def test_sqlite_backup_tool():
+    """验证在线 SQLite 备份可恢复已提交的数据。"""
+    import sqlite3
+    import tempfile
+
+    from backup_database import backup_database
+
+    with tempfile.TemporaryDirectory() as directory:
+        source = Path(directory) / "source.db"
+        destination = Path(directory) / "backup.db"
+        with sqlite3.connect(source) as connection:
+            connection.execute("CREATE TABLE sample (value TEXT)")
+            connection.execute("INSERT INTO sample VALUES ('verified')")
+            connection.commit()
+        backup_database(source, destination)
+        connection = sqlite3.connect(destination)
+        try:
+            value = connection.execute("SELECT value FROM sample").fetchone()[0]
+        finally:
+            connection.close()
+        assert value == "verified"
+    print("[PASS] SQLite backup tool test")
     return True
 
 
@@ -240,6 +287,8 @@ def main():
     results.append(("Idle Detector", test_idle_detector()))
     results.append(("Timezone", test_time_normalization_and_aggregation()))
     results.append(("API Models", test_api_models()))
+    results.append(("Access Policy", test_access_policy()))
+    results.append(("SQLite Backup", test_sqlite_backup_tool()))
     results.append(("API Endpoints", test_api_endpoints()))
     results.append(("Dashboard", test_dashboard_is_offline_safe()))
     results.append(("Database", test_database()))

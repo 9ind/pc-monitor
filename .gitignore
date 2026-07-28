@@ -22,6 +22,9 @@ server/*.db-*
 agent/build/
 agent/dist/
 installer/*.exe
+release/
+installer/offline-wheelhouse/
+installer/build-work/
 
 # Editor and Windows metadata
 .vscode/
