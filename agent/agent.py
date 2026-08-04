@@ -3,16 +3,36 @@
 import argparse
 import logging
 import sys
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
 
-from reporter import AgentLoop, build_payload, get_status, load_config, send_heartbeat
+from reporter import (
+    AgentLoop,
+    DEFAULT_CONFIG_PATH,
+    build_payload,
+    get_status,
+    load_config,
+    send_heartbeat,
+)
 
 
-def setup_logging(debug: bool = False) -> None:
+def setup_logging(log_path: Path, debug: bool = False) -> None:
     level = logging.DEBUG if debug else logging.INFO
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    handlers = [
+        RotatingFileHandler(
+            log_path,
+            maxBytes=5 * 1024 * 1024,
+            backupCount=3,
+            encoding="utf-8",
+        )
+    ]
     logging.basicConfig(
         level=level,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S",
+        handlers=handlers,
+        force=True,
     )
 
 
@@ -26,24 +46,26 @@ def main() -> int:
         "--config", type=str, default=None, help="Path to config.yaml"
     )
     args = parser.parse_args()
-    setup_logging(args.debug)
 
-    from pathlib import Path
+    config_path = Path(args.config) if args.config else DEFAULT_CONFIG_PATH
+    setup_logging(config_path.parent / "agent.log", args.debug)
 
-    config_path = Path(args.config) if args.config else None
-    config = load_config(config_path)
-
-    if args.once:
-        status, idle_seconds = get_status(config.get("idle_threshold_seconds", 600))
-        payload = build_payload(status, idle_seconds)
-        ok = send_heartbeat(config, payload)
-        return 0 if ok else 1
-
-    loop = AgentLoop(config)
     try:
+        config = load_config(config_path)
+
+        if args.once:
+            status, idle_seconds = get_status(config.get("idle_threshold_seconds", 600))
+            payload = build_payload(status, idle_seconds)
+            ok = send_heartbeat(config, payload)
+            return 0 if ok else 1
+
+        loop = AgentLoop(config)
         loop.run()
     except KeyboardInterrupt:
         logging.info("Agent stopped by user")
+    except Exception:
+        logging.exception("Agent startup failed")
+        return 1
     return 0
 
 

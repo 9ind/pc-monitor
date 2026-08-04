@@ -152,20 +152,29 @@
    server_url: "http://192.168.10.10:8080"
    ```
 
-3. 使用要被监测的 Windows 用户登录该电脑，双击运行 `install.bat`。此安装不需要管理员权限，也不会创建计划任务；它会为当前用户创建登录启动项。
-4. 安装成功后，检查当前用户登录启动项：
+3. 使用要被监测的 Windows 用户登录该电脑，右键以管理员身份运行 `install.bat`。脚本会为当前用户创建 `PCMonitorAgent` 登录计划任务，并立即启动 Agent。
+4. 安装成功后，检查任务和进程：
 
    ```powershell
-   Get-Content "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\PCMonitorAgent.cmd"
+   Get-ScheduledTask -TaskName PCMonitorAgent | Select-Object TaskName, State
+   Get-Process pc-monitor-agent
    ```
 
-5. 回到管理员电脑刷新仪表盘。设备应在首次心跳后出现。若未出现，先确认 `config.yaml` 中已没有 `<SERVER_IP>`，再以当前登录用户在 Agent 安装目录中手工测试一次：
+   任务应显示为 `Running`，并出现一个或两个同名 Agent 进程。
+
+5. 注销并重新登录该用户，等待最多 1 分钟后回到管理员电脑刷新仪表盘。设备应出现。若未出现，先查看客户端日志：
+
+   ```powershell
+   Get-Content "$env:LOCALAPPDATA\PCMonitorAgent\agent.log" -Tail 80
+   ```
+
+   再以当前登录用户在 Agent 安装目录中手工测试一次：
 
    ```powershell
     & "$env:LOCALAPPDATA\PCMonitorAgent\pc-monitor-agent.exe" --config "$env:LOCALAPPDATA\PCMonitorAgent\config.yaml" --once
     ```
 
-    若命令成功，会显示 `Heartbeat sent`。若提示连接失败，核对服务器健康接口、`AgentNetworks` 网段和客户端 IP；若管理员页面能打开但客户端上报失败，不要将客户端 IP 加入 `DashboardAllowedIPs`，应检查 `AgentNetworks`。
+    若命令成功，会显示 `Heartbeat sent`，随后自动退出；这是一次性连通性测试。若提示连接失败，核对服务器健康接口、`AgentNetworks` 网段和客户端 IP；若管理员页面能打开但客户端上报失败，不要将客户端 IP 加入 `DashboardAllowedIPs`，应检查 `AgentNetworks`。
 
 ## 4. 试点验收清单
 
@@ -215,7 +224,7 @@
 - 停止服务器：`Stop-ScheduledTask -TaskName PCMonitorServer`
 - 卸载服务器并保留数据：`C:\ProgramData\PCMonitorServer\scripts\Uninstall-Server.ps1`
 - 删除服务器程序和数据：`C:\ProgramData\PCMonitorServer\scripts\Uninstall-Server.ps1 -RemoveData`
-- 卸载客户端：由该用户运行 Agent 安装包中的 `uninstall.bat`。脚本会停止该用户自己的 Agent，删除 `PCMonitorAgent.cmd` 启动项及 `%LOCALAPPDATA%\PCMonitorAgent`；显示 `[OK]` 后可确认这两个路径均不存在。
+- 卸载客户端：以管理员身份运行 Agent 安装包中的 `uninstall.bat`。脚本会停止并删除 `PCMonitorAgent` 计划任务、兼容清理旧版注册表和 `PCMonitorAgent.cmd` 启动项及 `%LOCALAPPDATA%\PCMonitorAgent`；显示 `[OK]` 后可确认程序目录不存在。
 
 未签名 Agent 可能触发 SmartScreen 或杀毒软件提示。试点前应由 IT 核对 `SHA256SUMS.txt`，并按组织策略放行；不要关闭整台电脑的安全防护。获得组织代码签名证书后，再执行签名并重新生成发布包。
 

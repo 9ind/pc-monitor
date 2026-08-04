@@ -153,5 +153,5 @@ Invoke-RestMethod http://127.0.0.1:8080/health
 - `installer/server/deployment-config.example.ps1`：内网参数模板。
 - `installer/server/Install-Server.ps1`：Server 离线安装入口。
 - `installer/server/Start-Server.ps1`：Server 正确启动方式。
-- `installer/agent-installer/install.bat`：客户端 Agent 安装入口（在生成发布包内）。
+- `installer/agent-installer/install.bat`：客户端 Agent 安装入口（在生成发布包内），通过登录计划任务启动 Agent 并写入本地日志。
 - `server/access_control.py`：HTTP 试点访问规则。

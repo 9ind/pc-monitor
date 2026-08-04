@@ -83,8 +83,8 @@ pyinstaller build.spec
 ```
 
 2. 将 `dist/pc-monitor-agent.exe` 和 `config.yaml` 复制到 `installer/` 目录
-3. 由要被监测的 Windows 用户运行 `installer/install.bat`，无需管理员权限
-4. 安装脚本创建 `PCMonitorAgent.cmd` 登录启动项；只有该用户登录时 Agent 才运行
+3. 由要被监测的 Windows 用户以管理员身份运行 `installer/install.bat`
+4. 安装脚本创建当前用户的 `PCMonitorAgent` 登录计划任务，并将运行日志写入 `%LOCALAPPDATA%\PCMonitorAgent\agent.log`
 
 卸载：由当前用户运行 `installer/uninstall.bat`
 

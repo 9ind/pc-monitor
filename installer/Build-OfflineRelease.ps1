@@ -26,6 +26,9 @@ function Invoke-Python([string]$PythonPath, [string[]]$Arguments) {
 }
 
 function Copy-CleanDirectory([string]$Source, [string]$Destination) {
+    if (Test-Path $Destination) {
+        Remove-Item -LiteralPath $Destination -Recurse -Force
+    }
     Copy-Item -LiteralPath $Source -Destination $Destination -Recurse -Force
     Get-ChildItem -Path $Destination -Recurse -Directory -Filter "__pycache__" -ErrorAction SilentlyContinue |
         Remove-Item -Recurse -Force
@@ -64,6 +67,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $repoRoot "installer\uninstall.bat") -Destination (Join-Path $releaseRoot "agent-installer\uninstall.bat") -Force
     Copy-Item -LiteralPath (Join-Path $repoRoot "installer\config.release.yaml") -Destination (Join-Path $releaseRoot "agent-installer\config.yaml") -Force
     Copy-Item -LiteralPath (Join-Path $repoRoot "DEPLOYMENT_GUIDE_CN.md") -Destination (Join-Path $releaseRoot "DEPLOYMENT_GUIDE_CN.md") -Force
+    Copy-Item -LiteralPath (Join-Path $repoRoot "OPS_IP_ACCESS_AND_DATA_MAINTENANCE_CN.md") -Destination (Join-Path $releaseRoot "OPS_IP_ACCESS_AND_DATA_MAINTENANCE_CN.md") -Force
     Copy-Item -LiteralPath (Join-Path $repoRoot "OFFLINE_BUILD.md") -Destination (Join-Path $releaseRoot "OFFLINE_BUILD.md") -Force
 
     Download-File "https://www.python.org/ftp/python/3.10.11/python-3.10.11-amd64.exe" (Join-Path $releaseRoot "runtimes\python-3.10.11-amd64.exe")
