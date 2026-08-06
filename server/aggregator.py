@@ -1,109 +1,84 @@
-"""Hourly usage statistics aggregator."""
+"""Bounded hourly usage statistics built from server-received heartbeats."""
 
 import logging
+import os
 from datetime import date, datetime, timedelta
-from typing import List, Tuple
+from typing import Iterable
 
 from sqlalchemy.orm import Session
 
 from database import SessionLocal
-from models import HourlyStat, StatusEvent
+from models import HeartbeatSample, HourlyStat
+from time_utils import MONITOR_TIMEZONE, UTC, local_day_bounds, monitor_today, utc_now
 
 logger = logging.getLogger(__name__)
+OFFLINE_THRESHOLD_SECONDS = int(os.environ.get("PC_MONITOR_OFFLINE_SECONDS", "180"))
 
 
-def _split_segment_by_hour(
-    start: datetime, end: datetime, status: str
-) -> List[Tuple[date, int, int]]:
-    """Split a status segment into per-hour minute buckets."""
-    if end <= start:
-        return []
-
-    buckets: dict = {}
+def _seconds_by_hour(start: datetime, end: datetime) -> Iterable[tuple[date, int, float]]:
+    """按秒将 UTC 时间段切分到监测本地时区的小时桶。"""
     cursor = start
     while cursor < end:
-        hour_start = cursor.replace(minute=0, second=0, microsecond=0)
-        hour_end = hour_start + timedelta(hours=1)
+        local_cursor = cursor.replace(tzinfo=UTC).astimezone(MONITOR_TIMEZONE)
+        local_hour_end = local_cursor.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+        hour_end = local_hour_end.astimezone(UTC).replace(tzinfo=None)
         segment_end = min(end, hour_end)
-        minutes = int((segment_end - cursor).total_seconds() // 60)
-        if minutes > 0 and status == "in_use":
-            key = (cursor.date(), cursor.hour)
-            buckets[key] = buckets.get(key, 0) + minutes
+        seconds = (segment_end - cursor).total_seconds()
+        if seconds > 0:
+            yield local_cursor.date(), local_cursor.hour, seconds
         cursor = segment_end
 
-    return [(d, h, m) for (d, h), m in buckets.items()]
 
-
-def aggregate_hourly_stats(
-    db: Session, target_date: date, hostname: str = None
-) -> int:
-    """
-    Aggregate status_events into hourly_stats for a given date.
-    Returns number of hourly stat rows upserted.
-    """
-    day_start = datetime.combine(target_date, datetime.min.time())
-    day_end = day_start + timedelta(days=1)
-
-    query = (
-        db.query(StatusEvent)
-        .filter(StatusEvent.timestamp >= day_start, StatusEvent.timestamp < day_end)
-        .order_by(StatusEvent.hostname, StatusEvent.timestamp)
+def aggregate_hourly_stats(db: Session, target_date: date, hostname: str | None = None) -> int:
+    """Aggregate only observed in-use intervals; never project into the future."""
+    day_start, day_end = local_day_bounds(target_date)
+    now = utc_now()
+    heartbeat_window = timedelta(seconds=OFFLINE_THRESHOLD_SECONDS)
+    query = db.query(HeartbeatSample).filter(
+        HeartbeatSample.received_at >= day_start - heartbeat_window,
+        HeartbeatSample.received_at < day_end,
     )
     if hostname:
-        query = query.filter(StatusEvent.hostname == hostname)
-
-    events = query.all()
-    if not events:
+        query = query.filter(HeartbeatSample.hostname == hostname)
+    samples = query.order_by(HeartbeatSample.hostname, HeartbeatSample.received_at).all()
+    if not samples:
         return 0
 
-    # Group events by hostname
-    by_host: dict = {}
-    for event in events:
-        by_host.setdefault(event.hostname, []).append(event)
+    by_host: dict[str, list[HeartbeatSample]] = {}
+    for sample in samples:
+        by_host.setdefault(sample.hostname, []).append(sample)
 
     upserted = 0
-    for host, host_events in by_host.items():
-        # Reset stats for this host/date before re-aggregation
-        db.query(HourlyStat).filter(
-            HourlyStat.hostname == host, HourlyStat.date == target_date
-        ).delete()
+    for host, host_samples in by_host.items():
+        db.query(HourlyStat).filter(HourlyStat.hostname == host, HourlyStat.date == target_date).delete()
+        buckets: dict[tuple[date, int], float] = {}
+        for index, sample in enumerate(host_samples):
+            if sample.status != "in_use":
+                continue
+            next_seen = host_samples[index + 1].received_at if index + 1 < len(host_samples) else now
+            start = max(sample.received_at, day_start)
+            end = min(next_seen, sample.received_at + heartbeat_window, day_end, now)
+            for bucket_date, hour, seconds in _seconds_by_hour(start, end):
+                key = (bucket_date, hour)
+                buckets[key] = buckets.get(key, 0) + seconds
 
-        hour_buckets: dict = {}
-
-        for i, event in enumerate(host_events):
-            seg_start = max(event.timestamp, day_start)
-            if i + 1 < len(host_events):
-                seg_end = min(host_events[i + 1].timestamp, day_end)
-            else:
-                seg_end = day_end
-
-            for d, h, minutes in _split_segment_by_hour(
-                seg_start, seg_end, event.status
-            ):
-                hour_buckets[(d, h)] = hour_buckets.get((d, h), 0) + minutes
-
-        for (d, h), minutes in hour_buckets.items():
-            stat = HourlyStat(
-                hostname=host,
-                date=d,
-                hour=h,
-                in_use_minutes=min(minutes, 60),
-            )
-            db.add(stat)
+        for (bucket_date, hour), seconds in buckets.items():
+            minutes = min(60, int(seconds // 60))
+            if not minutes:
+                continue
+            db.add(HourlyStat(hostname=host, date=bucket_date, hour=hour, in_use_minutes=minutes))
             upserted += 1
 
     db.commit()
-    logger.info(
-        "Aggregated hourly stats for %s: %d rows", target_date.isoformat(), upserted
-    )
+    logger.info("Aggregated hourly stats for %s: %d rows", target_date.isoformat(), upserted)
     return upserted
 
 
-def run_aggregation_for_today():
+def run_aggregation_for_today() -> None:
     db = SessionLocal()
     try:
-        aggregate_hourly_stats(db, date.today())
-        # Also refresh yesterday in case events straddle midnight
-        aggregate_hourly_stats(db, date.today() - timedelta(days=1))
+        today = monitor_today()
+        aggregate_hourly_stats(db, today)
+        aggregate_hourly_stats(db, today - timedelta(days=1))
     finally:
         db.close()

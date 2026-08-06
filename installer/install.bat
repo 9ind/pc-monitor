@@ -1,71 +1,52 @@
 @echo off
 setlocal
 
-:: PC Monitor Agent 安装脚本
-:: 需要以管理员身份运行
-
-set SERVICE_NAME=PCMonitorAgent
-set INSTALL_DIR=%~dp0
+set SOURCE_DIR=%~dp0
+set INSTALL_DIR=%LOCALAPPDATA%\PCMonitorAgent
+set STARTUP_FILE=%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\PCMonitorAgent.cmd
 
 echo ========================================
-echo   PC Monitor Agent 安装
+echo   PC Monitor Agent ^(current user^)
 echo ========================================
 
-:: 检查管理员权限
-net session >nul 2>&1
-if %errorlevel% neq 0 (
-    echo [错误] 请以管理员身份运行此脚本
+if not exist "%SOURCE_DIR%pc-monitor-agent.exe" (
+    echo [ERROR] pc-monitor-agent.exe was not found beside this script.
     pause
     exit /b 1
 )
 
-:: 检查文件
-if not exist "%INSTALL_DIR%pc-monitor-service.exe" (
-    echo [错误] 找不到 pc-monitor-service.exe
-    echo 请先将打包好的 exe 文件放到 installer 目录
+if not exist "%SOURCE_DIR%config.yaml" (
+    echo [ERROR] config.yaml was not found. Copy and configure the example first.
     pause
     exit /b 1
 )
 
-if not exist "%INSTALL_DIR%config.yaml" (
-    echo [错误] 找不到 config.yaml，请先配置服务器地址
+if not exist "%SOURCE_DIR%Register-AgentTask.ps1" (
+    echo [ERROR] Register-AgentTask.ps1 was not found beside this script.
     pause
     exit /b 1
 )
 
-:: 停止并删除旧服务
-sc query %SERVICE_NAME% >nul 2>&1
-if %errorlevel% equ 0 (
-    echo 停止旧服务...
-    sc stop %SERVICE_NAME%
-    timeout /t 3 /nobreak >nul
-    sc delete %SERVICE_NAME%
-    timeout /t 2 /nobreak >nul
-)
-
-:: 安装服务
-echo 安装 Windows 服务...
-"%INSTALL_DIR%pc-monitor-service.exe" install
-
-if %errorlevel% neq 0 (
-    echo [错误] 服务安装失败
+findstr /R /C:"^[ ]*server_url:[ ]*.*<SERVER_IP>" "%SOURCE_DIR%config.yaml" >nul
+if not errorlevel 1 (
+    echo [ERROR] Edit config.yaml and replace ^<SERVER_IP^> with the fixed server IP first.
     pause
     exit /b 1
 )
 
-:: 启动服务
-echo 启动服务...
-sc start %SERVICE_NAME%
+if not exist "%INSTALL_DIR%" mkdir "%INSTALL_DIR%"
+copy /y "%SOURCE_DIR%pc-monitor-agent.exe" "%INSTALL_DIR%\pc-monitor-agent.exe" >nul
+copy /y "%SOURCE_DIR%config.yaml" "%INSTALL_DIR%\config.yaml" >nul
 
-if %errorlevel% neq 0 (
-    echo [警告] 服务启动失败，请检查 config.yaml 中的 server_url
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SOURCE_DIR%Register-AgentTask.ps1" -AgentPath "%INSTALL_DIR%\pc-monitor-agent.exe" -ConfigPath "%INSTALL_DIR%\config.yaml"
+if errorlevel 1 (
+    echo [ERROR] Failed to start the Agent task. Run this script as administrator and check agent.log.
     pause
     exit /b 1
 )
+reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v "PCMonitorAgent" /f >nul 2>&1
+if exist "%STARTUP_FILE%" del /f /q "%STARTUP_FILE%"
 
-echo.
-echo [成功] PC Monitor Agent 已安装并启动
-echo 服务名称: %SERVICE_NAME%
-echo 安装目录: %INSTALL_DIR%
-echo.
+echo [OK] Installed for %USERNAME% in %INSTALL_DIR% and is running now.
+echo [WARNING] HTTP is for local or isolated testing only. Do not use it in production.
 pause

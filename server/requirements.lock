@@ -1,0 +1,9 @@
+# Fixed local-test server baseline. Build an offline wheelhouse from this file.
+fastapi==0.100.1
+uvicorn[standard]==0.23.2
+SQLAlchemy==2.0.23
+pydantic==2.5.2
+APScheduler==3.10.4
+Jinja2==3.1.2
+# FastAPI 0.100 / Starlette TestClient compatibility for integration tests.
+httpx==0.24.1

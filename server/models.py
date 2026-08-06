@@ -28,6 +28,17 @@ class StatusEvent(Base):
     timestamp = Column(DateTime, default=datetime.now, index=True)
 
 
+class HeartbeatSample(Base):
+    """Server-received heartbeats used for bounded usage calculations."""
+
+    __tablename__ = "heartbeat_samples"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    hostname = Column(String(255), index=True, nullable=False)
+    status = Column(String(32), nullable=False)
+    received_at = Column(DateTime, default=datetime.utcnow, index=True, nullable=False)
+
+
 class HourlyStat(Base):
     __tablename__ = "hourly_stats"
     __table_args__ = (UniqueConstraint("hostname", "date", "hour", name="uq_hourly"),)

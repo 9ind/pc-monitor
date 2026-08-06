@@ -3,183 +3,209 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>PC 使用状态监测</title>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <title>终端行为在线监测</title>
+  <script src="/static/usage-chart.js?v=2" defer></script>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: #f0f2f5;
-      color: #1a1a2e;
-      padding: 24px;
+    :root {
+      --ink: #14213d;
+      --muted: #697586;
+      --line: #e7edf5;
+      --panel: #ffffff;
+      --canvas: #f7f9fc;
+      --blue: #2563eb;
+      --green: #16a765;
+      --amber: #f59e0b;
+      --slate: #94a3b8;
     }
-    h1 { font-size: 1.5rem; margin-bottom: 20px; }
-    .summary {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-      gap: 16px;
-      margin-bottom: 24px;
-    }
-    .card {
-      background: #fff;
-      border-radius: 8px;
-      padding: 20px;
-      box-shadow: 0 1px 3px rgba(0,0,0,.08);
-    }
-    .card .label { font-size: .85rem; color: #666; margin-bottom: 4px; }
-    .card .value { font-size: 2rem; font-weight: 700; }
-    .card.in_use .value { color: #22c55e; }
-    .card.idle .value { color: #eab308; }
-    .card.offline .value { color: #94a3b8; }
-    .card.total .value { color: #3b82f6; }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      background: #fff;
-      border-radius: 8px;
-      overflow: hidden;
-      box-shadow: 0 1px 3px rgba(0,0,0,.08);
-    }
-    th, td { padding: 12px 16px; text-align: left; border-bottom: 1px solid #eee; }
-    th { background: #fafafa; font-weight: 600; font-size: .85rem; color: #555; }
-    tr:hover { background: #f8fafc; cursor: pointer; }
-    tr.selected { background: #eff6ff; }
-    .badge {
-      display: inline-block;
-      padding: 2px 10px;
-      border-radius: 12px;
-      font-size: .8rem;
-      font-weight: 600;
-    }
-    .badge.in_use { background: #dcfce7; color: #166534; }
-    .badge.idle { background: #fef9c3; color: #854d0e; }
-    .badge.offline { background: #f1f5f9; color: #64748b; }
-    .chart-section { margin-top: 24px; }
-    .chart-section h2 { font-size: 1.1rem; margin-bottom: 12px; }
-    .meta { font-size: .8rem; color: #999; margin-top: 16px; }
-    .empty { text-align: center; padding: 40px; color: #999; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-width: 1024px; background: var(--canvas); color: var(--ink); font-family: "Microsoft YaHei", "Segoe UI", sans-serif; }
+    .page { max-width: 1680px; margin: 0 auto; padding: 28px 32px 36px; }
+    .topbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 24px; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: 27px; letter-spacing: .02em; }
+    .subtitle { margin-top: 8px; color: var(--muted); font-size: 15px; }
+    .meta { display: flex; gap: 16px; align-items: center; color: #44546b; font-size: 14px; }
+    .date-chip, .refresh { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+    .date-chip { padding: 11px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 3px 10px rgba(15, 23, 42, .03); }
+    .dot { width: 9px; height: 9px; background: #22c55e; border-radius: 50%; box-shadow: 0 0 0 3px #dcfce7; }
+    .icon { width: 20px; height: 20px; flex: 0 0 auto; }
+    .summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 18px; }
+    .metric { min-height: 124px; display: flex; align-items: center; gap: 16px; padding: 22px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: 0 8px 22px rgba(15, 23, 42, .035); }
+    .metric-icon { width: 58px; height: 58px; display: grid; place-items: center; border-radius: 50%; background: #eaf1ff; color: var(--blue); }
+    .metric-icon.green { color: var(--green); background: #e8f8ef; }
+    .metric-icon.amber { color: var(--amber); background: #fff5df; }
+    .metric-icon.slate { color: #64748b; background: #f0f3f7; }
+    .metric-label { color: #4e5d73; font-size: 15px; }
+    .metric-value { margin-top: 4px; font-size: 34px; font-weight: 700; line-height: 1; color: var(--blue); }
+    .metric-value.green { color: var(--green); }
+    .metric-value.amber { color: var(--amber); }
+    .metric-value.slate { color: #64748b; }
+    .panel { margin-top: 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: 0 8px 22px rgba(15, 23, 42, .035); overflow: hidden; }
+    .panel-header { display: flex; justify-content: space-between; align-items: flex-start; padding: 20px 24px 16px; }
+    h2 { font-size: 20px; }
+    .panel-subtitle { margin-top: 7px; color: var(--muted); font-size: 13px; }
+    .device-total { color: #425a7c; font-size: 14px; padding-top: 5px; }
+    .device-total strong { color: var(--blue); font-size: 17px; }
+    .table-scroller { height: 310px; overflow-y: auto; border-top: 1px solid var(--line); }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    th, td { height: 54px; padding: 0 22px; text-align: left; border-bottom: 1px solid var(--line); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    th { position: sticky; top: 0; z-index: 1; height: 42px; color: #52637a; font-weight: 600; background: #fbfcfe; }
+    tbody tr { cursor: pointer; transition: background .15s ease; }
+    tbody tr:hover { background: #f4f8ff; }
+    .machine-name { display: flex; gap: 10px; align-items: center; color: #2458ca; font-weight: 600; }
+    .computer-icon { color: var(--blue); }
+    .badge { display: inline-flex; padding: 5px 11px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+    .badge.in_use { color: #087443; background: #dcf7e8; }
+    .badge.idle { color: #b45309; background: #fff3dc; }
+    .badge.offline { color: #64748b; background: #eef2f6; }
+    .empty { height: 100%; display: grid; place-items: center; color: var(--muted); padding: 54px; }
+    .chart-header { align-items: center; }
+    .controls { display: flex; gap: 12px; }
+    .select-wrap { position: relative; min-width: 228px; }
+    .select-wrap.date { min-width: 190px; }
+    .select-wrap select, .select-wrap input { width: 100%; height: 43px; padding: 0 34px 0 42px; border: 1px solid #b9d0ff; border-radius: 9px; color: #1e4eb7; background: #fff; font: inherit; font-weight: 600; outline: none; appearance: none; }
+    .select-wrap.date input { color: #334155; border-color: var(--line); padding-left: 40px; }
+    .select-wrap select:focus, .select-wrap input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px #dbeafe; }
+    .control-icon { position: absolute; left: 14px; top: 12px; width: 18px; height: 18px; color: #1d4ed8; pointer-events: none; }
+    .select-wrap.date .control-icon { color: #475569; }
+    .chevron { position: absolute; right: 13px; top: 14px; color: #1d4ed8; pointer-events: none; font-size: 13px; }
+    .chart-body { padding: 0 24px 20px; }
+    .selected-label { display: inline-flex; gap: 6px; align-items: center; margin: 0 0 8px; padding: 5px 10px; border-radius: 6px; color: #1d4ed8; background: #eaf1ff; font-size: 13px; }
+    .axis-label { margin: 5px 0 2px; color: #65758b; font-size: 13px; }
+    #usage-chart { width: 100%; display: block; }
+    .chart-empty { height: 250px; display: grid; place-items: center; color: var(--muted); }
+    .footer { margin-top: 14px; color: #8894a7; font-size: 12px; }
+    @media (max-width: 1180px) { .page { padding: 22px; } th, td { padding: 0 14px; } .metric { padding: 17px; } }
   </style>
 </head>
 <body>
-  <h1>PC 使用状态监测</h1>
+  <main class="page">
+    <header class="topbar">
+      <div>
+        <h1>终端行为在线监测</h1>
+        <p class="subtitle">实时掌握终端在线与使用情况</p>
+      </div>
+      <div class="meta">
+        <span class="date-chip"><span>▣</span><span id="header-date">-</span></span>
+        <span class="refresh">↻ <span>15 秒自动刷新</span><i class="dot"></i></span>
+      </div>
+    </header>
 
-  <div class="summary">
-    <div class="card total"><div class="label">总计</div><div class="value" id="total">-</div></div>
-    <div class="card in_use"><div class="label">使用中</div><div class="value" id="in_use">-</div></div>
-    <div class="card idle"><div class="label">空闲</div><div class="value" id="idle">-</div></div>
-    <div class="card offline"><div class="label">离线</div><div class="value" id="offline">-</div></div>
-  </div>
+    <section class="summary" aria-label="设备状态汇总">
+      <article class="metric"><div class="metric-icon">▣</div><div><div class="metric-label">监测设备</div><div class="metric-value" id="total">-</div></div></article>
+      <article class="metric"><div class="metric-icon green">●</div><div><div class="metric-label">使用中</div><div class="metric-value green" id="in-use">-</div></div></article>
+      <article class="metric"><div class="metric-icon amber">◷</div><div><div class="metric-label">空闲</div><div class="metric-value amber" id="idle">-</div></div></article>
+      <article class="metric"><div class="metric-icon slate">◫</div><div><div class="metric-label">离线</div><div class="metric-value slate" id="offline">-</div></div></article>
+    </section>
 
-  <table>
-    <thead>
-      <tr>
-        <th>计算机名</th>
-        <th>当前用户</th>
-        <th>状态</th>
-        <th>最后活动时间</th>
-        <th>最后心跳</th>
-      </tr>
-    </thead>
-    <tbody id="machine-list">
-      <tr><td colspan="5" class="empty">加载中...</td></tr>
-    </tbody>
-  </table>
+    <section class="panel" aria-labelledby="devices-title">
+      <div class="panel-header"><div><h2 id="devices-title">设备实时状态</h2><p class="panel-subtitle">滚动查看全部受监测终端</p></div><div class="device-total">共 <strong id="device-count">0</strong> 台设备</div></div>
+      <div class="table-scroller">
+        <table>
+          <thead><tr><th style="width:28%">计算机名</th><th style="width:20%">当前用户</th><th style="width:16%">状态</th><th style="width:20%">最后活动时间</th><th style="width:16%">今日使用</th></tr></thead>
+          <tbody id="machine-list"></tbody>
+        </table>
+      </div>
+    </section>
 
-  <div class="chart-section card" id="chart-panel" style="display:none;">
-    <h2 id="chart-title">使用统计</h2>
-    <canvas id="usage-chart" height="100"></canvas>
-  </div>
-
-  <p class="meta">自动刷新间隔 15 秒 · 最后更新: <span id="last-update">-</span></p>
+    <section class="panel" aria-labelledby="usage-title">
+      <div class="panel-header chart-header">
+        <div><h2 id="usage-title">分时使用情况</h2><p class="panel-subtitle">选择计算机名和日期以查看当天每小时使用时长</p></div>
+        <div class="controls">
+          <label class="select-wrap"><span class="control-icon">▣</span><select id="host-select" aria-label="选择计算机名"></select><span class="chevron">⌄</span></label>
+          <label class="select-wrap date"><span class="control-icon">▣</span><input id="date-select" type="date" aria-label="选择日期"></label>
+        </div>
+      </div>
+      <div class="chart-body"><div class="selected-label">计算机：<strong id="selected-host">-</strong></div><div class="axis-label">使用时长（分钟）</div><canvas id="usage-chart"></canvas><div id="chart-empty" class="chart-empty" hidden>暂无可显示的使用数据</div></div>
+    </section>
+    <p class="footer">本地测试环境 · 自动刷新间隔 15 秒 · 最后更新：<span id="last-update">-</span></p>
+  </main>
 
   <script>
     const STATUS_LABELS = { in_use: '使用中', idle: '空闲', offline: '离线' };
-    let selectedHost = null;
-    let chart = null;
+    let selectedHost = '';
+    let machines = [];
 
-    function fmtTime(iso) {
-      if (!iso) return '-';
-      const d = new Date(iso);
-      return d.toLocaleString('zh-CN', { hour12: false });
+    function isoDate(date = new Date()) {
+      const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+      return local.toISOString().slice(0, 10);
     }
+    function formatDate(value) { return new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(`${value}T00:00:00`)); }
+    function formatTime(value) { return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '-'; }
+    function formatMinutes(minutes) { const hours = Math.floor(minutes / 60); const rest = minutes % 60; return hours ? `${hours}小时${rest}分` : `${rest}分钟`; }
 
-    function renderTable(data) {
+    function renderMachines(data) {
+      machines = data.machines;
       document.getElementById('total').textContent = data.total;
-      document.getElementById('in_use').textContent = data.in_use;
+      document.getElementById('in-use').textContent = data.in_use;
       document.getElementById('idle').textContent = data.idle;
       document.getElementById('offline').textContent = data.offline;
-
-      const tbody = document.getElementById('machine-list');
-      if (!data.machines.length) {
-        tbody.innerHTML = '<tr><td colspan="5" class="empty">暂无机器数据</td></tr>';
-        return;
+      document.getElementById('device-count').textContent = data.total;
+      const body = document.getElementById('machine-list');
+      body.replaceChildren();
+      if (!machines.length) {
+        const row = document.createElement('tr'); const cell = document.createElement('td');
+        cell.colSpan = 5; cell.className = 'empty'; cell.textContent = '暂无机器数据'; row.appendChild(cell); body.appendChild(row); return;
       }
-
-      tbody.innerHTML = data.machines.map(m => `
-        <tr data-host="${m.hostname}" class="${m.hostname === selectedHost ? 'selected' : ''}">
-          <td>${m.hostname}</td>
-          <td>${m.username}</td>
-          <td><span class="badge ${m.status}">${STATUS_LABELS[m.status] || m.status}</span></td>
-          <td>${fmtTime(m.last_activity)}</td>
-          <td>${fmtTime(m.last_seen)}</td>
-        </tr>
-      `).join('');
-
-      tbody.querySelectorAll('tr[data-host]').forEach(row => {
-        row.addEventListener('click', () => {
-          selectedHost = row.dataset.host;
-          renderTable(data);
-          loadChart(selectedHost);
+      const fragment = document.createDocumentFragment();
+      machines.forEach(machine => {
+        const row = document.createElement('tr');
+        const name = document.createElement('td'); name.className = 'machine-name'; name.innerHTML = '<span class="computer-icon">▣</span>';
+        const nameText = document.createElement('span'); nameText.textContent = machine.hostname; name.appendChild(nameText); row.appendChild(name);
+        [machine.username, null, formatTime(machine.last_activity), formatMinutes(machine.today_usage_minutes || 0)].forEach((value, index) => {
+          const cell = document.createElement('td');
+          if (index === 1) { const badge = document.createElement('span'); badge.className = `badge ${machine.status}`; badge.textContent = STATUS_LABELS[machine.status] || machine.status; cell.appendChild(badge); }
+          else cell.textContent = value;
+          row.appendChild(cell);
         });
+        row.addEventListener('click', () => { selectedHost = machine.hostname; syncHostSelect(); loadUsage(); });
+        fragment.appendChild(row);
       });
+      body.appendChild(fragment);
     }
 
-    async function loadMachines() {
+    function syncHostSelect() {
+      const select = document.getElementById('host-select');
+      select.replaceChildren();
+      machines.forEach(machine => { const option = document.createElement('option'); option.value = machine.hostname; option.textContent = machine.hostname; select.appendChild(option); });
+      if (!selectedHost && machines.length) selectedHost = machines[0].hostname;
+      select.value = selectedHost;
+      document.getElementById('selected-host').textContent = selectedHost || '-';
+    }
+
+    async function loadUsage() {
+      const canvas = document.getElementById('usage-chart'); const empty = document.getElementById('chart-empty');
+      if (!selectedHost) { canvas.hidden = true; empty.hidden = false; return; }
       try {
-        const resp = await fetch('/api/machines');
-        const data = await resp.json();
-        renderTable(data);
-        document.getElementById('last-update').textContent = new Date().toLocaleTimeString('zh-CN');
-      } catch (e) {
-        console.error('Failed to load machines', e);
-      }
+        const date = document.getElementById('date-select').value;
+        const response = await fetch(`/api/stats/${encodeURIComponent(selectedHost)}?date=${encodeURIComponent(date)}`);
+        if (!response.ok) throw new Error('Failed to load stats');
+        const data = await response.json();
+        canvas.hidden = false; empty.hidden = true;
+        renderUsageChart(canvas, data.hours.map(item => String(item.hour)), data.hours.map(item => item.in_use_minutes));
+      } catch (error) { canvas.hidden = true; empty.hidden = false; empty.textContent = '使用统计加载失败，请稍后重试'; }
     }
 
-    async function loadChart(hostname) {
-      const panel = document.getElementById('chart-panel');
-      panel.style.display = 'block';
-      document.getElementById('chart-title').textContent =
-        `${hostname} — 今日使用统计（分钟）`;
-
-      const today = new Date().toISOString().slice(0, 10);
-      const resp = await fetch(`/api/stats/${encodeURIComponent(hostname)}?date=${today}`);
-      const data = await resp.json();
-
-      const labels = data.hours.map(h => `${h.hour}:00`);
-      const values = data.hours.map(h => h.in_use_minutes);
-
-      if (chart) chart.destroy();
-      chart = new Chart(document.getElementById('usage-chart'), {
-        type: 'bar',
-        data: {
-          labels,
-          datasets: [{
-            label: '使用中（分钟）',
-            data: values,
-            backgroundColor: '#22c55e',
-            borderRadius: 4,
-          }]
-        },
-        options: {
-          responsive: true,
-          scales: { y: { beginAtZero: true, max: 60, title: { display: true, text: '分钟' } } },
-          plugins: { legend: { display: false } }
-        }
-      });
+    async function loadDashboard() {
+      try {
+        const response = await fetch('/api/machines');
+        if (!response.ok) throw new Error('Failed to load machines');
+        const data = await response.json();
+        renderMachines(data);
+        if (!selectedHost || !machines.some(machine => machine.hostname === selectedHost)) selectedHost = machines[0]?.hostname || '';
+        syncHostSelect();
+        await loadUsage();
+        document.getElementById('last-update').textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+      } catch (error) { console.error(error); }
     }
 
-    loadMachines();
-    setInterval(loadMachines, 15000);
+    const initialDate = isoDate();
+    document.getElementById('header-date').textContent = formatDate(initialDate);
+    document.getElementById('date-select').value = initialDate;
+    document.getElementById('host-select').addEventListener('change', event => { selectedHost = event.target.value; document.getElementById('selected-host').textContent = selectedHost; loadUsage(); });
+    document.getElementById('date-select').addEventListener('change', loadUsage);
+    loadDashboard();
+    setInterval(loadDashboard, 15000);
   </script>
 </body>
 </html>

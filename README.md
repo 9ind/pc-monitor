@@ -1,11 +1,15 @@
-# PC Monitor — Windows PC 使用状态监测系统
+# PC Monitor — Windows PC 使用状态监测系统（本地测试版）
 
 局域网内监测多台 Windows 电脑的键鼠使用状态，通过 Web 仪表盘实时查看，并支持按小时历史统计。
+
+> **当前安全边界：仅限本机或隔离测试网络。** 本版本允许 HTTP、未实现 Agent 身份认证，且仪表盘对可访问网络开放。它不能用于考勤、绩效、安全审计或正式生产内网。
+
+离线隔离试点的完整操作请阅读 [DEPLOYMENT_GUIDE_CN.md](DEPLOYMENT_GUIDE_CN.md)。试点部署可按来源 IP 限制 Agent 上报和仪表盘访问，但 HTTP 本身仍不能抵御窃听或伪造。
 
 ## 架构
 
 ```
-被监测电脑 (Agent Windows 服务)  ──POST /api/heartbeat──▶  中心服务器 (FastAPI + SQLite)
+被监测电脑 (用户登录启动项 Agent)  ──POST /api/heartbeat──▶  中心服务器 (FastAPI + SQLite)
                                                                     │
                                                             Web 仪表盘 (浏览器)
 ```
@@ -18,11 +22,11 @@
 
 ```bash
 cd pc-monitor/server
-pip install -r requirements.txt
-uvicorn main:app --host 0.0.0.0 --port 8080
+pip install -r requirements.lock
+uvicorn main:app --host 127.0.0.1 --port 8080
 ```
 
-浏览器访问 `http://<服务器IP>:8080` 即可打开仪表盘。
+浏览器访问 `http://127.0.0.1:8080` 即可打开仪表盘。需要隔离网络测试时，才将监听地址改为指定内网地址；不要暴露到公网。
 
 **环境变量（可选）：**
 
@@ -31,12 +35,17 @@ uvicorn main:app --host 0.0.0.0 --port 8080
 | `PC_MONITOR_DB` | `./pc_monitor.db` | SQLite 数据库路径 |
 | `PC_MONITOR_OFFLINE_SECONDS` | `180` | 无心跳多少秒后标记离线 |
 | `PC_MONITOR_SHARED_SECRET` | 空 | 与 Agent 共享密钥 |
+| `PC_MONITOR_RETENTION_DAYS` | `90` | 心跳、事件和统计保留天数 |
+| `PC_MONITOR_RATE_LIMIT_PER_MINUTE` | `120` | 每来源 IP 的心跳上限 |
+| `PC_MONITOR_MAX_MACHINES` | `500` | 可登记机器数上限 |
+| `PC_MONITOR_MAX_REQUEST_BYTES` | `16384` | 单个 HTTP 请求体上限 |
+| `PC_MONITOR_TIMEZONE` | `Asia/Shanghai` | 统计自然日与仪表盘时间使用的业务时区 |
 
 ### 2. 部署 Agent（开发模式）
 
 ```bash
 cd pc-monitor/agent
-pip install -r requirements.txt
+pip install -r requirements.lock
 ```
 
 编辑 `config.yaml`，将 `server_url` 改为服务器地址：
@@ -48,7 +57,7 @@ copy config.example.yaml config.yaml
 ```
 
 ```yaml
-server_url: "http://192.168.1.100:8080"
+server_url: "http://127.0.0.1:8080"  # HTTP 仅限本机/隔离测试
 ```
 
 调试运行：
@@ -63,7 +72,7 @@ python agent.py --debug
 python agent.py --once
 ```
 
-### 3. 部署 Agent（生产模式 — Windows 服务）
+### 3. 部署 Agent（用户登录启动项）
 
 1. 在 **Python 3.8** 环境（兼容 Win7）中打包：
 
@@ -73,11 +82,11 @@ pip install pyinstaller
 pyinstaller build.spec
 ```
 
-2. 将 `dist/pc-monitor-service.exe` 和 `config.yaml` 复制到 `installer/` 目录
-3. 以**管理员身份**运行 `installer/install.bat`
-4. 服务名：`PCMonitorAgent`，开机自启
+2. 将 `dist/pc-monitor-agent.exe` 和 `config.yaml` 复制到 `installer/` 目录
+3. 发布包中的 `PCMonitorAgentInstaller.exe` 会固定服务器地址、内置 Agent 和 Win7 兼容任务脚本；由要被监测的 Windows 用户双击运行并确认 UAC
+4. 单文件安装程序通过 Windows 自带的 `schtasks.exe` 创建当前用户的 `PCMonitorAgent` 登录计划任务，兼容 Win7 SP1、Win10、Win11，并将运行日志写入 `%LOCALAPPDATA%\PCMonitorAgent\agent.log`
 
-卸载：以管理员身份运行 `installer/uninstall.bat`
+卸载：由同一用户运行 `PCMonitorAgentUninstaller.exe`；保留 `installer/uninstall.bat` 作为备用方式
 
 ## 判定逻辑
 
@@ -113,10 +122,11 @@ Agent 每 15 秒本地检测空闲时间；状态变化时立即上报，否则�
 
 ## 配置说明
 
-`agent/config.yaml`（从 `agent/config.example.yaml` 复制后按部署环境填写；本机配置不纳入版本控制）：
+`agent/config.yaml`（从 `agent/config.example.yaml` 复制后按测试环境填写；本机配置不纳入版本控制）：
 
 ```yaml
-server_url: "http://192.168.1.100:8080"   # 中心服务器地址
+server_url: "http://127.0.0.1:8080"       # HTTP 仅限本机/隔离测试
+ca_bundle_path: ""                         # 启用 HTTPS 时填写内网 CA PEM 路径
 idle_threshold_seconds: 600                # 空闲阈值（秒）
 poll_interval_seconds: 15                  # 本地检测间隔
 heartbeat_interval_seconds: 60               # 心跳间隔
@@ -132,7 +142,6 @@ pc-monitor/
 ├── agent/                  # 客户端 Agent
 │   ├── idle_detector.py    # Win32 空闲检测
 │   ├── reporter.py         # 上报逻辑
-│   ├── service.py          # Windows 服务
 │   ├── agent.py            # CLI 入口
 │   ├── config.yaml
 │   └── build.spec          # PyInstaller 打包
@@ -150,18 +159,19 @@ pc-monitor/
 
 ```bash
 cd pc-monitor
-pip install -r server/requirements.txt
-pip install -r agent/requirements.txt
+pip install -r server/requirements.lock
+pip install -r agent/requirements.lock
 python test_integration.py
 ```
 
 ## 兼容性
 
-- **Agent**：Windows 7 / 10 / 11（打包需 Python 3.8）
+- **Agent**：Windows 7 / 10 / 11（请在 Python 3.8 构建环境分别生成并验证 32/64 位包）
 - **Server**：Windows / Linux，Python 3.10+
 
 ## 注意事项
 
-- `GetLastInputInfo` 在 RDP 远程桌面会话中同样有效
-- 内网部署默认无鉴权；如需防护，设置 `shared_secret` / `PC_MONITOR_SHARED_SECRET`
-- Agent 被手动停止后，服务器约 3 分钟将其标记为离线
+- Agent 作为用户登录启动项运行，以读取该交互会话的输入状态；它不是 Windows 服务。
+- HTTP、无 Agent 身份认证和开放仪表盘仅限本机/隔离测试。正式部署前必须引入 HTTPS、设备身份认证与管理访问控制。
+- 服务器每 30 秒检查一次离线状态；连续 3 分钟无心跳将标记为离线。
+- 本地静态资源不依赖公网 CDN；离线环境也能显示图表。
