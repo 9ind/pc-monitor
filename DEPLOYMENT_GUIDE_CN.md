@@ -43,26 +43,26 @@
    Set-ExecutionPolicy -Scope Process Bypass
    .\installer\Build-OfflineRelease.ps1 `
      -AgentPythonPath "C:\Users\<你的用户名>\AppData\Local\Programs\Python\Python38\python.exe" `
-     -ReleaseVersion "1.0.0"
+     -ReleaseVersion "1.0.4"
    ```
 
-5. 发布包位于 `release\pc-monitor-offline-1.0.0`。先校验它：
+5. 发布包位于 `release\pc-monitor-offline-1.0.4`。先校验它：
 
    ```powershell
-   cd .\release\pc-monitor-offline-1.0.0
+   cd .\release\pc-monitor-offline-1.0.4
    .\installer\server\Verify-Release.ps1
    ```
 
    显示 `Release verification passed.` 才能继续。不要修改发布目录中的文件，否则必须重新生成校验清单。
 
-6. 将整个 `pc-monitor-offline-1.0.0` 文件夹复制到 U 盘或经批准的内网文件共享中。不要只复制某几个 `.exe` 或 wheel 文件。
+6. 将整个 `pc-monitor-offline-1.0.4` 文件夹复制到 U 盘或经批准的内网文件共享中。不要只复制某几个 `.exe` 或 wheel 文件。
 
 发布包包含：
 
 - `runtimes`：Python 3.10.11 服务端运行时和 Python 3.8.10 Agent 构建运行时；
 - `wheelhouse`：服务器、Agent 和 Agent 构建所需的离线 wheel；
 - `server`：中心服务器源代码；
-- `agent-installer`：已构建 Agent、配置模板及安装/卸载脚本；
+- `agent-installer`：已构建 Agent、配置模板、安装/卸载脚本，以及单文件安装/卸载 EXE；
 - `installer\server`：服务端安装、启动、备份、恢复、卸载和校验脚本；
 - `SHA256SUMS.txt`、`SBOM.json`、`RELEASE_MANIFEST.json`、`BUILD_LOG.txt`：交付核验材料。
 
@@ -124,7 +124,7 @@
 先确认以下前置条件，再重复执行安装：
 
 1. **先校验、后配置。** 在服务器上的完整发布包中先运行 `Verify-Release.ps1`。校验通过后，才可按第 3 步从 `deployment-config.example.ps1` 创建 `deployment-config.ps1`。不要修改已校验发布包中的其他文件。
-2. **每台客户端单独配置。** 只能在复制到客户端后的 `agent-installer\config.yaml` 中填写服务器 IP；不要在服务器保存的完整发布包中预先修改该文件，否则完整性校验会报 `agent-installer/config.yaml (hash mismatch)`。
+2. **客户端安装方式。** 单文件 `PCMonitorAgentInstaller.exe` 已固定服务器地址为 `http://10.142.88.84:8080`，不需要编辑配置文件。仅在使用备用 `install.bat` 时，才可在复制到客户端后的 `agent-installer\config.yaml` 中填写服务器 IP；不要修改服务器保存的完整发布包中的配置文件，否则完整性校验会报哈希不匹配。
 3. **8080 端口必须空闲。** 安装前执行：
 
    ```powershell
@@ -145,36 +145,31 @@
 
 ## 3. 在每台客户端安装 Agent
 
-1. 将发布包中的 `agent-installer` 文件夹复制到目标电脑，例如桌面或 U 盘目录。
-2. 编辑 `agent-installer\config.yaml`，仅将 `<SERVER_IP>` 改为服务器固定 IP：
-
-   ```yaml
-   server_url: "http://192.168.10.10:8080"
-   ```
-
-3. 使用要被监测的 Windows 用户登录该电脑，右键以管理员身份运行 `install.bat`。脚本会为当前用户创建 `PCMonitorAgent` 登录计划任务，并立即启动 Agent。
-4. 安装成功后，检查任务和进程：
+1. 将发布包中 `agent-installer\PCMonitorAgentInstaller.exe` 复制到目标电脑。该单文件程序已内置 Agent、Win7 兼容计划任务脚本和固定服务器地址 `http://10.142.88.84:8080`。
+2. 使用要被监测的 Windows 用户登录该电脑，双击 `PCMonitorAgentInstaller.exe`，在 UAC 提示时使用**同一用户**确认管理员权限。程序会为当前用户创建 `PCMonitorAgent` 登录计划任务，并立即启动 Agent；支持 Win7 SP1、Win10 和 Win11，不要求 `Get-ScheduledTask` 命令存在。
+3. 安装成功后，检查任务和进程：
 
    ```powershell
-   Get-ScheduledTask -TaskName PCMonitorAgent | Select-Object TaskName, State
+   schtasks.exe /Query /TN PCMonitorAgent /FO LIST /V
    Get-Process pc-monitor-agent
    ```
 
    任务应显示为 `Running`，并出现一个或两个同名 Agent 进程。
 
-5. 注销并重新登录该用户，等待最多 1 分钟后回到管理员电脑刷新仪表盘。设备应出现。若未出现，先查看客户端日志：
+4. 注销并重新登录该用户，等待最多 1 分钟后回到管理员电脑刷新仪表盘。设备应出现。若未出现，先查看客户端日志：
 
    ```powershell
    Get-Content "$env:LOCALAPPDATA\PCMonitorAgent\agent.log" -Tail 80
    ```
 
-   再以当前登录用户在 Agent 安装目录中手工测试一次：
+   服务器地址需要改动时，必须重新生成单文件安装包；也可以改用备用 `install.bat` 与 `config.yaml`。再以当前登录用户在 Agent 安装目录中手工测试一次：
 
    ```powershell
-    & "$env:LOCALAPPDATA\PCMonitorAgent\pc-monitor-agent.exe" --config "$env:LOCALAPPDATA\PCMonitorAgent\config.yaml" --once
-    ```
+   & "$env:LOCALAPPDATA\PCMonitorAgent\pc-monitor-agent.exe" --config "$env:LOCALAPPDATA\PCMonitorAgent\config.yaml" --once
+   Get-Content "$env:LOCALAPPDATA\PCMonitorAgent\agent.log" -Tail 20
+   ```
 
-    若命令成功，会显示 `Heartbeat sent`，随后自动退出；这是一次性连通性测试。若提示连接失败，核对服务器健康接口、`AgentNetworks` 网段和客户端 IP；若管理员页面能打开但客户端上报失败，不要将客户端 IP 加入 `DashboardAllowedIPs`，应检查 `AgentNetworks`。
+   若命令成功，日志中会出现 `Heartbeat sent`，随后自动退出；这是一次性连通性测试。若提示连接失败，核对服务器健康接口、`AgentNetworks` 网段和客户端 IP；若管理员页面能打开但客户端上报失败，不要将客户端 IP 加入 `DashboardAllowedIPs`，应检查 `AgentNetworks`。
 
 ## 4. 试点验收清单
 
@@ -224,7 +219,7 @@
 - 停止服务器：`Stop-ScheduledTask -TaskName PCMonitorServer`
 - 卸载服务器并保留数据：`C:\ProgramData\PCMonitorServer\scripts\Uninstall-Server.ps1`
 - 删除服务器程序和数据：`C:\ProgramData\PCMonitorServer\scripts\Uninstall-Server.ps1 -RemoveData`
-- 卸载客户端：以管理员身份运行 Agent 安装包中的 `uninstall.bat`。脚本会停止并删除 `PCMonitorAgent` 计划任务、兼容清理旧版注册表和 `PCMonitorAgent.cmd` 启动项及 `%LOCALAPPDATA%\PCMonitorAgent`；显示 `[OK]` 后可确认程序目录不存在。
+- 卸载客户端：使用同一用户双击 `PCMonitorAgentUninstaller.exe` 并在 UAC 提示时确认。程序会停止并删除 `PCMonitorAgent` 计划任务、兼容清理旧版注册表和 `PCMonitorAgent.cmd` 启动项及 `%LOCALAPPDATA%\PCMonitorAgent`。备用方式为以管理员身份运行 `uninstall.bat`。
 
 未签名 Agent 可能触发 SmartScreen 或杀毒软件提示。试点前应由 IT 核对 `SHA256SUMS.txt`，并按组织策略放行；不要关闭整台电脑的安全防护。获得组织代码签名证书后，再执行签名并重新生成发布包。
 

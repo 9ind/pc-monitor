@@ -83,10 +83,10 @@ pyinstaller build.spec
 ```
 
 2. 将 `dist/pc-monitor-agent.exe` 和 `config.yaml` 复制到 `installer/` 目录
-3. 由要被监测的 Windows 用户以管理员身份运行 `installer/install.bat`
-4. 安装脚本创建当前用户的 `PCMonitorAgent` 登录计划任务，并将运行日志写入 `%LOCALAPPDATA%\PCMonitorAgent\agent.log`
+3. 发布包中的 `PCMonitorAgentInstaller.exe` 会固定服务器地址、内置 Agent 和 Win7 兼容任务脚本；由要被监测的 Windows 用户双击运行并确认 UAC
+4. 单文件安装程序通过 Windows 自带的 `schtasks.exe` 创建当前用户的 `PCMonitorAgent` 登录计划任务，兼容 Win7 SP1、Win10、Win11，并将运行日志写入 `%LOCALAPPDATA%\PCMonitorAgent\agent.log`
 
-卸载：由当前用户运行 `installer/uninstall.bat`
+卸载：由同一用户运行 `PCMonitorAgentUninstaller.exe`；保留 `installer/uninstall.bat` 作为备用方式
 
 ## 判定逻辑
 

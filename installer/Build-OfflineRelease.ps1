@@ -65,6 +65,8 @@ try {
     Copy-Item -LiteralPath (Join-Path $repoRoot "installer\server") -Destination (Join-Path $releaseRoot "installer\server") -Recurse -Force
     Copy-Item -LiteralPath (Join-Path $repoRoot "installer\install.bat") -Destination (Join-Path $releaseRoot "agent-installer\install.bat") -Force
     Copy-Item -LiteralPath (Join-Path $repoRoot "installer\uninstall.bat") -Destination (Join-Path $releaseRoot "agent-installer\uninstall.bat") -Force
+    Copy-Item -LiteralPath (Join-Path $repoRoot "installer\Register-AgentTask.ps1") -Destination (Join-Path $releaseRoot "agent-installer\Register-AgentTask.ps1") -Force
+    Copy-Item -LiteralPath (Join-Path $repoRoot "installer\Unregister-AgentTask.ps1") -Destination (Join-Path $releaseRoot "agent-installer\Unregister-AgentTask.ps1") -Force
     Copy-Item -LiteralPath (Join-Path $repoRoot "installer\config.release.yaml") -Destination (Join-Path $releaseRoot "agent-installer\config.yaml") -Force
     Copy-Item -LiteralPath (Join-Path $repoRoot "DEPLOYMENT_GUIDE_CN.md") -Destination (Join-Path $releaseRoot "DEPLOYMENT_GUIDE_CN.md") -Force
     Copy-Item -LiteralPath (Join-Path $repoRoot "OPS_IP_ACCESS_AND_DATA_MAINTENANCE_CN.md") -Destination (Join-Path $releaseRoot "OPS_IP_ACCESS_AND_DATA_MAINTENANCE_CN.md") -Force
@@ -99,6 +101,37 @@ try {
         throw "Agent build did not produce pc-monitor-agent.exe."
     }
     Copy-Item -LiteralPath $agentExecutable -Destination (Join-Path $releaseRoot "agent-installer\pc-monitor-agent.exe") -Force
+
+    $launcherWork = Join-Path $workRoot "agent-launchers"
+    $installerLauncherWork = Join-Path $launcherWork "installer"
+    $uninstallerLauncherWork = Join-Path $launcherWork "uninstaller"
+    New-Item -ItemType Directory -Force -Path (Join-Path $installerLauncherWork "payload"), (Join-Path $uninstallerLauncherWork "payload") | Out-Null
+    Copy-Item -LiteralPath (Join-Path $repoRoot "installer\agent_installer_launcher.py") -Destination (Join-Path $installerLauncherWork "agent_installer_launcher.py") -Force
+    Copy-Item -LiteralPath (Join-Path $repoRoot "installer\agent_uninstaller_launcher.py") -Destination (Join-Path $uninstallerLauncherWork "agent_uninstaller_launcher.py") -Force
+    Copy-Item -LiteralPath $agentExecutable -Destination (Join-Path $installerLauncherWork "payload\pc-monitor-agent.exe") -Force
+    Copy-Item -LiteralPath (Join-Path $repoRoot "installer\Register-AgentTask.ps1") -Destination (Join-Path $installerLauncherWork "payload\Register-AgentTask.ps1") -Force
+    Copy-Item -LiteralPath (Join-Path $repoRoot "installer\Unregister-AgentTask.ps1") -Destination (Join-Path $installerLauncherWork "payload\Unregister-AgentTask.ps1") -Force
+    Copy-Item -LiteralPath (Join-Path $repoRoot "installer\Unregister-AgentTask.ps1") -Destination (Join-Path $uninstallerLauncherWork "payload\Unregister-AgentTask.ps1") -Force
+
+    Push-Location $installerLauncherWork
+    try {
+        Invoke-Python $agentBuildPython @("-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed", "--uac-admin", "--name", "PCMonitorAgentInstaller", "--add-data", "payload;payload", "agent_installer_launcher.py")
+    } finally {
+        Pop-Location
+    }
+    Push-Location $uninstallerLauncherWork
+    try {
+        Invoke-Python $agentBuildPython @("-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed", "--uac-admin", "--name", "PCMonitorAgentUninstaller", "--add-data", "payload;payload", "agent_uninstaller_launcher.py")
+    } finally {
+        Pop-Location
+    }
+    $installerExecutable = Join-Path $installerLauncherWork "dist\PCMonitorAgentInstaller.exe"
+    $uninstallerExecutable = Join-Path $uninstallerLauncherWork "dist\PCMonitorAgentUninstaller.exe"
+    if (!(Test-Path $installerExecutable) -or !(Test-Path $uninstallerExecutable)) {
+        throw "Agent installer executable build did not complete."
+    }
+    Copy-Item -LiteralPath $installerExecutable -Destination (Join-Path $releaseRoot "agent-installer\PCMonitorAgentInstaller.exe") -Force
+    Copy-Item -LiteralPath $uninstallerExecutable -Destination (Join-Path $releaseRoot "agent-installer\PCMonitorAgentUninstaller.exe") -Force
 
     $directRequirements = @()
     Get-Content (Join-Path $repoRoot "server\requirements.lock"), (Join-Path $repoRoot "agent\requirements.lock"), (Join-Path $repoRoot "agent\build-requirements.lock") | ForEach-Object {

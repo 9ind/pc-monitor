@@ -62,7 +62,8 @@
 | `DEPLOYMENT_GUIDE_CN.md` | 完整的中文离线部署、验证、恢复和 HTTPS 升级教程。 |
 | `installer/Build-OfflineRelease.ps1` | 在线构建离线发布包。 |
 | `installer/config.release.yaml` | Agent 安装配置模板，含 `<SERVER_IP>` 占位符。 |
-| `installer/install.bat` | 安装 Agent 前检查服务器地址占位符未遗留。 |
+| `installer/agent_installer_launcher.py`、`installer/agent_uninstaller_launcher.py` | 构建固定服务器地址的单文件安装/卸载 EXE。 |
+| `installer/install.bat`、`installer/Register-AgentTask.ps1` | 备用安装方式，使用 Win7 兼容的 `schtasks.exe` 创建当前用户登录任务。 |
 | `installer/server/*.ps1` | 服务端安装、启动、校验、备份、恢复、卸载及参数模板。 |
 | `agent/build-requirements.lock` | 锁定 PyInstaller 打包依赖。 |
 | `server/access_control.py` | Agent 网段与管理员白名单访问控制。 |

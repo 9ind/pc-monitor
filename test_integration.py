@@ -171,7 +171,9 @@ def test_time_normalization_and_aggregation():
     init_db()
     db = SessionLocal()
     try:
-        now = utc_now() - timedelta(minutes=10)
+        now = (utc_now() - timedelta(minutes=20)).replace(second=0, microsecond=0)
+        if now.minute < 10:
+            now -= timedelta(minutes=10)
         target_date = now.replace(tzinfo=timezone.utc).astimezone(MONITOR_TIMEZONE).date()
         db.add(
             Machine(
